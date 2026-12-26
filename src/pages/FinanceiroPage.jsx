@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrip } from '../contexts/TripContext';
+import SemViagemAtiva from '../components/SemViagemAtiva';
 import { useAuth } from '../contexts/AuthContext';
 import { 
   Plus, Plane, Car, Hotel, MapPin, UtensilsCrossed, MoreHorizontal,
-  DollarSign, TrendingUp, Users, X, Edit2, Trash2, Receipt, Download,
+  TrendingUp, Users, X, Edit2, Trash2, Receipt, Download,
   Wallet, PiggyBank, HeartHandshake, Tag
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -664,15 +665,7 @@ const FinanceiroPage = () => {
   };
 
   if (!currentTrip) {
-    return (
-      <div className="max-w-4xl mx-auto">
-        <div className="card text-center py-12">
-          <DollarSign className="w-16 h-16 text-sand-400 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-dark mb-2">Nenhuma viagem encontrada</h2>
-          <p className="text-sand-500">Crie uma viagem para começar</p>
-        </div>
-      </div>
-    );
+    return <SemViagemAtiva />;
   }
 
   return (

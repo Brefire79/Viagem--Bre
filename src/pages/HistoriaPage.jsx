@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrip } from '../contexts/TripContext';
+import SemViagemAtiva from '../components/SemViagemAtiva';
 import { useAuth } from '../contexts/AuthContext';
 import { BookOpen, Sparkles, Download, Copy, Check, Save, FileText, File } from 'lucide-react';
 import { format } from 'date-fns';
@@ -199,15 +200,7 @@ const HistoriaPage = () => {
   };
 
   if (!currentTrip) {
-    return (
-      <div className="max-w-4xl mx-auto">
-        <div className="card text-center py-12">
-          <BookOpen className="w-16 h-16 text-sand-400 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-dark mb-2">Nenhuma viagem encontrada</h2>
-          <p className="text-sand-500">Crie uma viagem para gerar sua história</p>
-        </div>
-      </div>
-    );
+    return <SemViagemAtiva />;
   }
 
   if (!tripStory) {

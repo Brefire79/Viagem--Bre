@@ -42,20 +42,25 @@ export const useTrip = () => {
 // o app cai na primeira viagem ativa em vez da que o usuário estava vendo.
 const SELECTED_TRIP_STORAGE_KEY = 'viagem-colaborativa:selectedTripId';
 
-const readStoredTripId = () => {
+// Viagem encerrada que o usuário abriu de propósito pelo Histórico. Sem essa
+// marca, uma viagem encerrada nunca é reaberta sozinha ao iniciar o app - era o
+// que prendia o usuário nela, sem caminho para criar a próxima.
+const OPENED_ARCHIVED_STORAGE_KEY = 'viagem-colaborativa:openedArchivedTripId';
+
+const readStored = (key) => {
   try {
-    return window.localStorage.getItem(SELECTED_TRIP_STORAGE_KEY);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 };
 
-const storeTripId = (tripId) => {
+const writeStored = (key, value) => {
   try {
-    if (tripId) {
-      window.localStorage.setItem(SELECTED_TRIP_STORAGE_KEY, tripId);
+    if (value) {
+      window.localStorage.setItem(key, value);
     } else {
-      window.localStorage.removeItem(SELECTED_TRIP_STORAGE_KEY);
+      window.localStorage.removeItem(key);
     }
   } catch {
     // localStorage indisponível (modo privado): a seleção só não sobrevive ao restart
@@ -81,7 +86,30 @@ export const TripProvider = ({ children }) => {
   // Guarda a viagem escolhida pelo usuário. Sem isso, qualquer atualização
   // vinda do Firestore voltava para a primeira viagem ativa e descartava a
   // seleção - com mais de uma viagem salva, o app parecia mostrar dados velhos.
-  const selectedTripIdRef = useRef(readStoredTripId());
+  const selectedTripIdRef = useRef(readStored(SELECTED_TRIP_STORAGE_KEY));
+
+  // Última lista recebida do Firestore, para ler fora do snapshot sem closure velha.
+  const tripsRef = useRef([]);
+
+  // A escolha guardada só é validada no primeiro snapshot. Se outra pessoa
+  // encerrar a viagem com o app aberto, ela continua na tela: trocar de viagem
+  // sozinho faria um formulário aberto salvar o evento ou a despesa na errada.
+  const storedChoiceCheckedRef = useRef(false);
+
+  const rememberTrip = (trip) => {
+    selectedTripIdRef.current = trip?.id || null;
+    writeStored(SELECTED_TRIP_STORAGE_KEY, trip?.id);
+  };
+
+  // Abre a viagem (ou nenhuma, com null) sem deixar dados da anterior na tela
+  const openTrip = (trip) => {
+    rememberTrip(trip);
+    writeStored(OPENED_ARCHIVED_STORAGE_KEY, trip?.status === 'archived' ? trip.id : null);
+    setCurrentTrip(trip);
+    setParticipants(trip?.participants || []);
+    setEvents([]);
+    setExpenses([]);
+  };
 
   // Reabre as conexões do Firestore e reassina os listeners.
   //
@@ -152,9 +180,8 @@ export const TripProvider = ({ children }) => {
       return;
     }
 
-    const tripsRef = collection(db, 'trips');
     const q = query(
-      tripsRef,
+      collection(db, 'trips'),
       where('participants', 'array-contains', user.uid)
     );
 
@@ -166,25 +193,31 @@ export const TripProvider = ({ children }) => {
       // Viagem na lixeira some para todos. O filtro fica aqui, na origem, para
       // nenhuma tela precisar lembrar dele.
       const allTrips = userTrips.filter(trip => !trip.deletedAt);
+      tripsRef.current = allTrips;
       setTrips(allTrips);
       setTrashedTrips(userTrips.filter(trip => trip.deletedAt && trip.createdBy === user.uid));
 
       // Mantém a viagem que o usuário escolheu (se ela ainda existir).
       // Só cai para a primeira viagem ativa quando não há escolha válida.
-      const selectedTrip = selectedTripIdRef.current
+      let selectedTrip = selectedTripIdRef.current
         ? allTrips.find(trip => trip.id === selectedTripIdRef.current)
         : null;
+
+      if (!storedChoiceCheckedRef.current) {
+        storedChoiceCheckedRef.current = true;
+        if (selectedTrip?.status === 'archived' && readStored(OPENED_ARCHIVED_STORAGE_KEY) !== selectedTrip.id) {
+          selectedTrip = null;
+        }
+      }
 
       const activeTrip = selectedTrip || allTrips.find(trip => trip.status !== 'archived');
 
       if (activeTrip) {
-        selectedTripIdRef.current = activeTrip.id;
-        storeTripId(activeTrip.id);
+        rememberTrip(activeTrip);
         setCurrentTrip(activeTrip);
         setParticipants(activeTrip.participants || []);
       } else {
-        selectedTripIdRef.current = null;
-        storeTripId(null);
+        rememberTrip(null);
         setCurrentTrip(null);
         setParticipants([]);
       }
@@ -296,22 +329,38 @@ export const TripProvider = ({ children }) => {
   // Troca a viagem ativa. A escolha fica registrada e sobrevive às
   // atualizações em tempo real do Firestore.
   const selectTrip = (tripId) => {
-    const trip = trips.find(item => item.id === tripId);
+    const trip = tripsRef.current.find(item => item.id === tripId);
 
     if (!trip) {
       return { success: false, error: 'Viagem não encontrada' };
     }
 
-    selectedTripIdRef.current = trip.id;
-    storeTripId(trip.id);
-    setCurrentTrip(trip);
-    setParticipants(trip.participants || []);
+    openTrip(trip);
 
-    // Zera os dados da viagem anterior para não exibir conteúdo de outra
-    // viagem enquanto os novos snapshots não chegam
-    setEvents([]);
-    setExpenses([]);
+    return { success: true };
+  };
 
+  // ========== ENCERRAR VIAGEM ==========
+
+  // Só muda o status: eventos e despesas ficam intactos. Em seguida abre outra
+  // viagem ativa ou, se não houver, deixa nenhuma aberta (tela de criar).
+  const endTrip = async (tripId) => {
+    if (!user || !db) return { success: false, error: 'Usuário não autenticado' };
+
+    try {
+      await updateDoc(doc(db, 'trips', tripId), {
+        status: 'archived',
+        endedAt: new Date(),
+        updatedAt: new Date()
+      });
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+
+    if (selectedTripIdRef.current === tripId) {
+      const nextTrip = tripsRef.current.find(trip => trip.id !== tripId && trip.status !== 'archived');
+      openTrip(nextTrip || null);
+    }
     return { success: true };
   };
 
@@ -321,13 +370,22 @@ export const TripProvider = ({ children }) => {
     if (!user || !db) return { success: false, error: 'Usuário não autenticado' };
 
     try {
-      const tripsRef = collection(db, 'trips');
-      const docRef = await addDoc(tripsRef, {
+      const docRef = await addDoc(collection(db, 'trips'), {
         ...tripData,
         participants: [user.uid],
         createdBy: user.uid,
         createdAt: serverTimestamp()
       });
+
+      // Já abre a viagem criada. Se o snapshot ainda não a trouxe, basta deixar
+      // a escolha registrada: o próximo snapshot a abre.
+      const newTrip = tripsRef.current.find(trip => trip.id === docRef.id);
+      if (newTrip) {
+        openTrip(newTrip);
+      } else {
+        rememberTrip({ id: docRef.id });
+      }
+
       return { success: true, tripId: docRef.id };
     } catch (error) {
       return { success: false, error: error.message };
@@ -732,7 +790,8 @@ export const TripProvider = ({ children }) => {
     loading,
     error, // Falha ao carregar a viagem (listener do Firestore caiu)
     reconnect, // Refaz as conexões do Firestore e reassina os listeners
-    createTrip,
+    createTrip, // Cria e já abre a viagem nova
+    endTrip, // Arquiva a viagem e abre outra ativa, se houver
     updateTrip,
     deleteTrip, // Move para a lixeira
     restoreTrip,

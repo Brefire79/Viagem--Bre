@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import { useTrip } from '../contexts/TripContext';
-import { Users, Mail, Trash2, Edit2, Check, X, Archive, Eye, Calendar } from 'lucide-react';
+import NovaViagemModal from '../components/NovaViagemModal';
+import { Users, Mail, Trash2, Edit2, Check, X, Archive, Eye, Calendar, Plus } from 'lucide-react';
 import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
 import TripBackup from '../components/TripBackup';
@@ -12,7 +13,7 @@ import { ptBR } from 'date-fns/locale';
 
 const GerenciarViagemPage = () => {
   const { user, updateDisplayName } = useAuth();
-  const { currentTrip, participantsData, updateTrip, addParticipant, removeParticipant, deleteTrip, trips, selectTrip } = useTrip();
+  const { currentTrip, participantsData, updateTrip, addParticipant, removeParticipant, deleteTrip, endTrip, trips, selectTrip } = useTrip();
   
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(currentTrip?.name || '');
@@ -38,7 +39,28 @@ const GerenciarViagemPage = () => {
   const [showEndTripModal, setShowEndTripModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
+  const [showNovaViagem, setShowNovaViagem] = useState(false);
+
   const isViewingArchived = currentTrip?.status === 'archived';
+  const activeTrips = trips.filter(trip => trip.status !== 'archived');
+
+  // A página continua montada ao trocar de viagem. Sem isso, os campos guardam
+  // o nome, o destino e as datas da anterior, e salvar gravaria na viagem errada.
+  useEffect(() => {
+    setIsEditingName(false);
+    setIsEditingDestination(false);
+    setIsEditingDates(false);
+    setShowEndTripModal(false);
+    setShowDeleteModal(false);
+    setShowAddParticipant(false);
+    setParticipantEmail('');
+    setEditingParticipantId(null);
+    setEditedName(currentTrip?.name || '');
+    setEditedDestination(currentTrip?.destination || '');
+    setEditedStartDate(currentTrip?.startDate || '');
+    setEditedEndDate(currentTrip?.endDate || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrip?.id]);
 
   // Formata "YYYY-MM-DD" -> "DD/MM/YYYY" sem passar por Date (evita shift de timezone)
   const formatTripDate = (d) => {
@@ -46,18 +68,6 @@ const GerenciarViagemPage = () => {
     const [y, m, day] = d.split('-');
     return day && m && y ? `${day}/${m}/${y}` : d;
   };
-
-  if (!currentTrip) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="text-center py-12">
-          <p className="text-sand-400 text-lg">Nenhuma viagem selecionada</p>
-        </div>
-        <TripTrash />
-        <TripBackup />
-      </div>
-    );
-  }
 
   const handleSaveName = async () => {
     if (!editedName.trim()) return;
@@ -257,26 +267,18 @@ const GerenciarViagemPage = () => {
       return;
     }
 
+    const { id, name } = currentTrip;
     setLoading(true);
-    try {
-      const tripRef = doc(db, 'trips', currentTrip.id);
-      await updateDoc(tripRef, {
-        status: 'archived',
-        endedAt: new Date(),
-        updatedAt: new Date()
-      });
+    const result = await endTrip(id);
+    setLoading(false);
+    setShowEndTripModal(false);
 
-      setSuccess('Viagem encerrada com sucesso! Crie uma nova viagem para continuar.');
-      setTimeout(() => {
-        setShowEndTripModal(false);
-        setSuccess('');
-        window.location.reload(); // Recarregar para limpar viagem atual
-      }, 2000);
-    } catch (err) {
+    if (result.success) {
+      setSuccess(`"${name}" foi encerrada e está no Histórico de Viagens.`);
+      setTimeout(() => setSuccess(''), 5000);
+    } else {
       setError('Erro ao encerrar viagem');
       setTimeout(() => setError(''), 3000);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -289,30 +291,26 @@ const GerenciarViagemPage = () => {
           animate={{ opacity: 1, y: 0 }}
           className="mb-6 p-4 bg-aqua-600/20 border border-aqua-500 rounded-lg"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Archive className="w-5 h-5 text-aqua-400" />
+              <Archive className="w-5 h-5 text-aqua-400 flex-shrink-0" />
               <div>
                 <p className="text-aqua-300 font-semibold">Visualizando viagem arquivada</p>
                 <p className="text-aqua-400 text-sm">Esta viagem foi encerrada e está no modo somente leitura</p>
               </div>
             </div>
-            <button
-              onClick={() => {
-                const activeTrip = trips.find(trip => trip.status !== 'archived');
-                if (activeTrip) {
-                  selectTrip(activeTrip.id);
+            {activeTrips.length > 0 && (
+              <button
+                onClick={() => {
+                  selectTrip(activeTrips[0].id);
                   setSuccess('Voltou para viagem ativa');
                   setTimeout(() => setSuccess(''), 3000);
-                } else {
-                  setSuccess('Não há viagem ativa no momento');
-                  setTimeout(() => setSuccess(''), 3000);
-                }
-              }}
-              className="px-4 py-2 bg-aqua-600 text-white rounded-lg hover:bg-aqua-700 transition-all"
-            >
-              Voltar para Viagem Ativa
-            </button>
+                }}
+                className="px-4 py-2 bg-aqua-600 text-white rounded-lg hover:bg-aqua-700 transition-all"
+              >
+                Voltar para Viagem Ativa
+              </button>
+            )}
           </div>
         </motion.div>
       )}
@@ -338,17 +336,91 @@ const GerenciarViagemPage = () => {
         </motion.div>
       )}
 
+      {/* Viagens ativas: criar e trocar */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-ocean-800 rounded-xl p-6 shadow-lg mb-8"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+          <h2 className="text-2xl font-bold text-white">Suas Viagens</h2>
+          <button
+            onClick={() => setShowNovaViagem(true)}
+            disabled={loading}
+            className="px-6 py-3 bg-aqua-600 text-white rounded-lg hover:bg-aqua-700 font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-50"
+          >
+            <Plus className="w-5 h-5" />
+            Nova viagem
+          </button>
+        </div>
+
+        {activeTrips.length === 0 ? (
+          <p className="text-sand-300">
+            Nenhuma viagem ativa no momento.
+            {trips.length > 0 && ' As encerradas continuam salvas no histórico abaixo.'}
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {activeTrips.map((trip) => {
+              const isOpen = trip.id === currentTrip?.id;
+              const startDate = formatTripDate(trip.startDate || trip.start_date);
+              const endDate = formatTripDate(trip.endDate || trip.end_date);
+
+              return (
+                <li
+                  key={trip.id}
+                  className={`flex items-center justify-between gap-4 p-4 rounded-lg border ${
+                    isOpen ? 'bg-ocean-700 border-aqua-500' : 'bg-ocean-700/50 border-ocean-600'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-white font-semibold break-words">{trip.name || 'Viagem sem nome'}</p>
+                    <p className="text-sm text-sand-400 break-words">
+                      {trip.destination || 'Destino não informado'}
+                      {startDate && endDate && ` • ${startDate} a ${endDate}`}
+                    </p>
+                  </div>
+                  {isOpen ? (
+                    <span className="text-sm text-aqua-300 font-medium flex items-center gap-1 whitespace-nowrap">
+                      <Check className="w-4 h-4" />
+                      Aberta
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => selectTrip(trip.id)}
+                      disabled={loading}
+                      className="px-4 py-2 bg-aqua-600 text-white rounded-lg hover:bg-aqua-700 transition-all whitespace-nowrap disabled:opacity-50"
+                    >
+                      Abrir
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </motion.div>
+
+      <NovaViagemModal
+        open={showNovaViagem}
+        onClose={() => setShowNovaViagem(false)}
+        onCreated={(name) => {
+          setSuccess(`"${name}" foi criada e já está aberta. Convide os participantes logo abaixo.`);
+          setTimeout(() => setSuccess(''), 6000);
+        }}
+      />
+
       {/* Botão Encerrar Viagem - Apenas para viagens ativas */}
-      {!isViewingArchived && (
+      {currentTrip && !isViewingArchived && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="bg-gradient-to-r from-orange-600 to-red-600 rounded-xl p-6 shadow-lg mb-8"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-                <Archive className="w-6 h-6" />
+                <Archive className="w-6 h-6 flex-shrink-0" />
                 Encerrar Viagem Atual
               </h2>
             <p className="text-orange-100 text-sm">
@@ -357,7 +429,7 @@ const GerenciarViagemPage = () => {
           </div>
           <button
             onClick={() => setShowEndTripModal(true)}
-            className="px-6 py-3 bg-white text-orange-600 rounded-lg hover:bg-orange-50 font-semibold transition-all flex items-center gap-2 whitespace-nowrap"
+            className="px-6 py-3 bg-white text-orange-600 rounded-lg hover:bg-orange-50 font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap"
             disabled={loading}
           >
             <Archive className="w-5 h-5" />
@@ -369,7 +441,7 @@ const GerenciarViagemPage = () => {
 
       {/* Modal de Confirmação de Encerramento */}
       <AnimatePresence>
-        {showEndTripModal && (
+        {currentTrip && showEndTripModal && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -451,7 +523,7 @@ const GerenciarViagemPage = () => {
                     animate={{ opacity: 1, x: 0 }}
                     className="bg-ocean-700/50 rounded-lg p-4 border border-ocean-600 hover:border-aqua-500/50 transition-all"
                   >
-                    <div className="flex items-start justify-between gap-4">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                       <div className="flex-1">
                         <h3 className="text-lg font-semibold text-white mb-2">
                           {trip.name}
@@ -517,6 +589,12 @@ const GerenciarViagemPage = () => {
         </motion.div>
       )}
 
+      {/* Tudo daqui para baixo é da viagem aberta */}
+      <TripTrash />
+      <TripBackup />
+
+      {currentTrip && (
+      <>
       {/* Detalhes da Viagem */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -749,9 +827,6 @@ const GerenciarViagemPage = () => {
         </div>
       </motion.div>
 
-      <TripTrash />
-      <TripBackup />
-
       {/* Botão de Excluir Viagem (apenas para criador) */}
       {currentTrip.createdBy === user?.uid && !isViewingArchived && (
         <motion.div
@@ -791,16 +866,16 @@ const GerenciarViagemPage = () => {
         transition={{ delay: 0.1 }}
         className="bg-ocean-800 rounded-xl p-6 shadow-lg"
       >
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
           <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Users className="text-aqua-400" />
+            <Users className="text-aqua-400 flex-shrink-0" />
             Participantes ({(currentTrip.participants?.length || 0) + (currentTrip.pendingParticipants?.length || 0)})
             {isViewingArchived && <span className="text-aqua-400 text-xs ml-2">(somente leitura)</span>}
           </h2>
           {!isViewingArchived && (
             <button
               onClick={() => setShowAddParticipant(!showAddParticipant)}
-              className="px-4 py-2 bg-aqua-600 text-white rounded-lg hover:bg-aqua-700 flex items-center gap-2"
+              className="px-4 py-2 bg-aqua-600 text-white rounded-lg hover:bg-aqua-700 flex items-center justify-center gap-2"
             >
               <Mail size={18} />
               Adicionar por E-mail
@@ -867,7 +942,7 @@ const GerenciarViagemPage = () => {
                 animate={{ opacity: 1, x: 0 }}
                 className="flex items-center justify-between p-4 bg-ocean-700 rounded-lg"
               >
-                <div className="flex items-center gap-3 flex-1">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
                   <div className="w-10 h-10 bg-aqua-600 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0">
                     {editingParticipantId === participantId ? editingParticipantName.charAt(0).toUpperCase() : displayName.charAt(0).toUpperCase()}
                   </div>
@@ -917,7 +992,7 @@ const GerenciarViagemPage = () => {
                             </span>
                           )}
                         </p>
-                        <p className="text-sand-400 text-sm">
+                        <p className="text-sand-400 text-sm break-words">
                           {participant?.email || 'E-mail não disponível'}
                         </p>
                       </>
@@ -1068,6 +1143,8 @@ const GerenciarViagemPage = () => {
             </div>
           </motion.div>
         </div>
+      )}
+      </>
       )}
     </div>
   );
