@@ -92,6 +92,11 @@ export const TripProvider = ({ children }) => {
   // porque várias podem ser recusadas na mesma reconexão.
   const [syncErrors, setSyncErrors] = useState([]);
   const pendingCheckRef = useRef(0);
+  // Convites por link criados pelo usuário, de todas as viagens (utils/convitesLink.js)
+  const [linkInvites, setLinkInvites] = useState([]);
+  // Só vira true quando o servidor aceita a leitura: com as regras antigas no
+  // ar a coleção é recusada, e a tela esconde o convite por link.
+  const [linkInvitesAvailable, setLinkInvitesAvailable] = useState(false);
 
   // Guarda a viagem escolhida pelo usuário. Sem isso, qualquer atualização
   // vinda do Firestore voltava para a primeira viagem ativa e descartava a
@@ -121,8 +126,12 @@ export const TripProvider = ({ children }) => {
     writeStored(OPENED_ARCHIVED_STORAGE_KEY, trip?.status === 'archived' ? trip.id : null);
     setCurrentTrip(trip);
     setParticipants(trip?.participants || []);
-    setEvents([]);
-    setExpenses([]);
+    // Se ela já estava aberta, os listeners não refazem a leitura e a tela
+    // ficaria vazia
+    if (trip?.id !== currentTrip?.id) {
+      setEvents([]);
+      setExpenses([]);
+    }
   };
 
   // Reabre as conexões do Firestore e reassina os listeners.
@@ -299,6 +308,29 @@ export const TripProvider = ({ children }) => {
     });
 
     return unsubscribe;
+  }, [user, reconnectToken]);
+
+  // Só ao trocar de conta. Numa reconexão os convites ficam na tela: voltar do
+  // WhatsApp já reconecta, e o botão sumiria e voltaria.
+  useEffect(() => {
+    setLinkInvites([]);
+    setLinkInvitesAvailable(false);
+  }, [user]);
+
+  // Monitora os convites por link do usuário
+  useEffect(() => {
+    if (!user || !db) return;
+
+    const q = query(collection(db, 'invites'), where('createdBy', '==', user.uid));
+
+    return onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      setLinkInvites(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      if (!snapshot.metadata.fromCache) setLinkInvitesAvailable(true);
+    }, (error) => {
+      console.warn('[WARN] Convite por link indisponível:', error.code);
+      setLinkInvites([]);
+      setLinkInvitesAvailable(false);
+    });
   }, [user, reconnectToken]);
 
   // Monitora eventos da viagem
@@ -835,6 +867,9 @@ export const TripProvider = ({ children }) => {
     syncErrors, // Alterações recusadas pelo servidor depois de dadas como salvas
     clearSyncErrors: () => setSyncErrors([]),
     reconnect, // Refaz as conexões do Firestore e reassina os listeners
+    reconnectToken, // Muda a cada reconexão; dependência de listener fora daqui
+    linkInvites, // Convites por link criados pelo usuário
+    linkInvitesAvailable, // As regras no ar já aceitam convite por link
     createTrip, // Cria e já abre a viagem nova
     endTrip, // Arquiva a viagem e abre outra ativa, se houver
     updateTrip,

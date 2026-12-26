@@ -7,6 +7,7 @@ import { Users, Mail, Trash2, Edit2, Check, X, Archive, Eye, Calendar, Plus } fr
 import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
 import ConfirmarEmail from '../components/ConfirmarEmail';
+import ConviteWhatsApp from '../components/ConviteWhatsApp';
 import TripBackup from '../components/TripBackup';
 import TripTrash from '../components/TripTrash';
 import { formatTripPeriod } from '../utils/dateUtils';
@@ -876,6 +877,8 @@ const GerenciarViagemPage = () => {
             </button>
           )}
         </div>
+
+        {!isViewingArchived && <ConviteWhatsApp key={currentTrip.id} />}
 
         {/* Formulário para adicionar participante */}
         {showAddParticipant && !isViewingArchived && (

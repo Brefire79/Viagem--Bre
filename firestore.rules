@@ -3,6 +3,7 @@ rules_version = '2';
 // Publicar SO depois de o app com convite por e-mail confirmado estar no ar e
 // instalado nos celulares: a versao 1.9.0 e anteriores listam usuarios e
 // adicionam gente direto em `participants`, o que estas regras recusam.
+// O convite por link (`invites`) so aparece no app com estas regras no ar.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -69,6 +70,19 @@ service cloud.firestore {
                  resource.data.pendingParticipants.toSet().difference([request.auth.token.email.lower()].toSet());
       }
 
+      // Aprovar um convite por link: entra so quem pediu por aquele link, so
+      // pela mao de quem o criou, e o pedido e baixado na mesma transacao.
+      function approvesLinkInvite() {
+        let path = /databases/$(database)/documents/invites/$(request.resource.data.lastInviteId);
+        let invite = get(path).data;
+        return changedKeys().hasOnly(['participants', 'lastInviteId', 'updatedAt']) &&
+               invite.tripId == tripId &&
+               invite.createdBy == request.auth.uid &&
+               invite.status == 'requested' &&
+               getAfter(path).data.status == 'approved' &&
+               people(request.resource.data) == people(resource.data).union([invite.requestedBy].toSet());
+      }
+
       allow read: if isTripParticipant() || isPendingInvite();
 
       allow create: if isSignedIn() &&
@@ -77,16 +91,79 @@ service cloud.firestore {
 
       // Participante edita a viagem, convida e remove, mas nao troca o criador,
       // nao o remove e nao poe ninguem direto em `participants`: gente nova so
-      // entra aceitando o convite.
+      // entra aceitando o convite por e-mail ou pedindo por um link.
       // `deletedAt` (lixeira) so muda pela mao de quem criou a viagem.
       allow update: if acceptsInvite() ||
                        (isTripParticipant() &&
                         !changedKeys().hasAny(['createdBy']) &&
                         resource.data.createdBy in request.resource.data.participants &&
                         people(resource.data).hasAll(people(request.resource.data)) &&
-                        (isOwner(resource.data.createdBy) || !changedKeys().hasAny(['deletedAt'])));
+                        (isOwner(resource.data.createdBy) || !changedKeys().hasAny(['deletedAt']))) ||
+                       (isTripParticipant() && approvesLinkInvite());
 
       allow delete: if isOwner(resource.data.createdBy);
+    }
+
+    // ===== INVITES (convite por link) =====
+    // O id e o segredo do link. open -> requested (quem recebeu pede)
+    // -> approved (quem convidou aceita, junto com a entrada na viagem).
+    match /invites/{inviteId} {
+      // Prazo pela hora do servidor; o relogio do celular nao conta
+      function isOpen() {
+        return resource.data.status == 'open' &&
+               request.time < resource.data.createdAt + duration.value(48, 'h');
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      function shortText(value) {
+        return value is string && value.size() > 0 && value.size() <= 100;
+      }
+
+      // Depois de usado, o link nao mostra a mais ninguem quem pediu
+      allow get: if isSignedIn() &&
+                    (resource.data.createdBy == request.auth.uid ||
+                     resource.data.get('requestedBy', '') == request.auth.uid ||
+                     isOpen());
+      allow list: if isSignedIn() && resource.data.createdBy == request.auth.uid;
+
+      allow create: if isParticipant(request.resource.data.tripId) &&
+                       inviteId.size() >= 20 &&
+                       request.resource.data.keys().hasOnly(
+                         ['tripId', 'tripName', 'inviterName', 'createdBy', 'createdAt', 'status']) &&
+                       request.resource.data.createdBy == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.status == 'open' &&
+                       request.resource.data.tripName is string &&
+                       shortText(request.resource.data.inviterName);
+
+      // Uso unico: so o primeiro pedido encontra o convite aberto. O link morre
+      // se quem convidou sair da viagem.
+      function requestsToJoin() {
+        return isSignedIn() && isOpen() &&
+               !isParticipant(resource.data.tripId) &&
+               resource.data.createdBy in tripData(resource.data.tripId).participants &&
+               changed().hasOnly(['status', 'requestedBy', 'requestedAt', 'requesterName',
+                                  'requesterEmail', 'requesterVerified']) &&
+               request.resource.data.status == 'requested' &&
+               request.resource.data.requestedBy == request.auth.uid &&
+               request.resource.data.requestedAt == request.time &&
+               request.resource.data.requesterEmail == request.auth.token.email &&
+               request.resource.data.requesterVerified == request.auth.token.email_verified &&
+               shortText(request.resource.data.requesterName);
+      }
+      function approves() {
+        return isOwner(resource.data.createdBy) &&
+               resource.data.status == 'requested' &&
+               request.resource.data.status == 'approved' &&
+               changed().hasOnly(['status', 'approvedAt']) &&
+               resource.data.requestedBy in
+                 getAfter(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.participants;
+      }
+      allow update: if requestsToJoin() || approves();
+
+      // Cancelar o link ou recusar o pedido
+      allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
     }
 
     // ===== EVENTS =====
