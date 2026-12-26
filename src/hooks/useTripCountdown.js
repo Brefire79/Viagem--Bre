@@ -1,128 +1,66 @@
 import { useState, useEffect } from 'react';
+import { toUtcDayStart } from '../utils/dateUtils';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Situação da viagem no dia de hoje.
+ *
+ * Os dias são de calendário ("faltam 3 dias" vale o dia inteiro), por isso o
+ * hoje local e as datas da viagem são comparados como dias em UTC. O tempo até a
+ * meia-noite vem separado: somá-lo aos dias contaria um dia a mais.
+ *
+ * @returns {null | {
+ *   phase: 'before'|'during'|'after', days: number, dayOfTrip: number,
+ *   totalDays: number|null, minutesToMidnight: number, today: Date, start: Date
+ * }} null quando a data de início não existe ou é inválida
+ */
+export const getTripCountdown = (startDate, endDate, now = new Date()) => {
+  const start = toUtcDayStart(startDate);
+  if (!start) return null;
+
+  const end = toUtcDayStart(endDate);
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+
+  const days = Math.round((start - today) / DAY_MS);
+  const hasValidEnd = end && end >= start;
+
+  let phase = 'during';
+  if (days > 0) phase = 'before';
+  else if (hasValidEnd && today > end) phase = 'after';
+
+  return {
+    phase,
+    days: Math.max(0, days),
+    dayOfTrip: days > 0 ? 0 : 1 - days,
+    totalDays: hasValidEnd ? Math.round((end - start) / DAY_MS) + 1 : null,
+    minutesToMidnight: Math.max(1, Math.ceil((midnight - now) / 60000)),
+    today,
+    start
+  };
+};
 
 const useTripCountdown = (startDate, endDate) => {
-  const [timeLeft, setTimeLeft] = useState({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    hasStarted: false,
-    hasEnded: false,
-    dayOfTrip: 0
-  });
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    if (!startDate) {
-      setTimeLeft({ days: 0, hours: 0, minutes: 0, hasStarted: false, hasEnded: false, dayOfTrip: 0 });
-      return;
-    }
-
-    const calculateTimeLeft = () => {
-      const now = new Date();
-      let tripStart, tripEnd;
-      
-      // Converter a data de início para Date objeto
-      if (startDate?.toDate) {
-        tripStart = startDate.toDate();
-      } else if (startDate instanceof Date) {
-        tripStart = startDate;
-      } else if (typeof startDate === 'string') {
-        // Forçar interpretação como data local, não UTC
-        const [year, month, day] = startDate.split('-').map(Number);
-        tripStart = new Date(year, month - 1, day);
-      } else {
-        console.warn('[TripCountdown] Data de início inválida:', startDate);
-        return { days: 0, hours: 0, minutes: 0, hasStarted: false, hasEnded: false, dayOfTrip: 0 };
-      }
-      
-      // Converter a data de fim para Date objeto
-      if (endDate) {
-        if (endDate?.toDate) {
-          tripEnd = endDate.toDate();
-        } else if (endDate instanceof Date) {
-          tripEnd = endDate;
-        } else if (typeof endDate === 'string') {
-          const [year, month, day] = endDate.split('-').map(Number);
-          tripEnd = new Date(year, month - 1, day);
-        }
-      }
-
-      // Normalizar as datas para meia-noite no fuso horário local
-      const nowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const tripStartDate = new Date(tripStart.getFullYear(), tripStart.getMonth(), tripStart.getDate());
-      
-      const diffInMs = tripStartDate.getTime() - nowDate.getTime();
-      const diffInDays = Math.ceil(diffInMs / (1000 * 60 * 60 * 24));
-
-      // Se a viagem ainda não começou
-      if (diffInDays > 0) {
-        // Para horas e minutos, usar o horário exato
-        const exactDiff = tripStart.getTime() - now.getTime();
-        const hours = Math.floor((exactDiff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-        const minutes = Math.floor((exactDiff % (1000 * 60 * 60)) / (1000 * 60));
-
-        return {
-          days: diffInDays,
-          hours: Math.max(0, hours),
-          minutes: Math.max(0, minutes),
-          hasStarted: false,
-          hasEnded: false,
-          dayOfTrip: 0
-        };
-      } else if (diffInDays === 0) {
-        // É o dia da viagem
-        return {
-          days: 0,
-          hours: 0,
-          minutes: 0,
-          hasStarted: true,
-          hasEnded: false,
-          dayOfTrip: 1
-        };
-      } else {
-        // A viagem já começou
-        const daysSinceStart = Math.abs(diffInDays) + 1;
-        
-        // Verificar se a viagem terminou
-        let hasEnded = false;
-        if (tripEnd) {
-          const tripEndDate = new Date(tripEnd.getFullYear(), tripEnd.getMonth(), tripEnd.getDate());
-          hasEnded = nowDate.getTime() > tripEndDate.getTime();
-        }
-        
-        return {
-          days: 0,
-          hours: 0,
-          minutes: 0,
-          hasStarted: true,
-          hasEnded,
-          dayOfTrip: daysSinceStart
-        };
-      }
+    const refresh = () => setNow(new Date());
+    // O celular congela o timer em segundo plano: ao voltar, o dia pode ser outro
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
     };
 
-    // Calcular tempo inicial
-    setTimeLeft(calculateTimeLeft());
-
-    // Atualizar a cada minuto (60 segundos)
-    const timer = setInterval(() => {
-      setTimeLeft(calculateTimeLeft());
-    }, 60000);
-
-    // Também atualizar a cada segundo para o último minuto para ser mais preciso
-    const secondTimer = setInterval(() => {
-      const timeData = calculateTimeLeft();
-      if (timeData.days === 0 && timeData.hours === 0 && timeData.minutes === 0 && !timeData.hasStarted) {
-        setTimeLeft(calculateTimeLeft());
-      }
-    }, 1000);
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       clearInterval(timer);
-      clearInterval(secondTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [startDate, endDate]);
+  }, []);
 
-  return timeLeft;
+  return getTripCountdown(startDate, endDate, now);
 };
 
 export default useTripCountdown;

@@ -462,7 +462,11 @@ const RoteiroPage = () => {
           <TripCountdown 
             startDate={currentTrip.startDate || currentTrip.start_date}
             endDate={currentTrip.endDate || currentTrip.end_date}
+            tripId={currentTrip.id}
             tripName={currentTrip.name}
+            destination={currentTrip.destination}
+            createdAt={currentTrip.createdAt}
+            events={events}
           />
         </motion.div>
       )}

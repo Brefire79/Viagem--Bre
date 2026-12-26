@@ -1,221 +1,233 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Clock, Calendar, Plane, Heart, MapPin, Camera, Star, Sun, Moon } from 'lucide-react';
+import { Plane, BookOpen } from 'lucide-react';
 import useTripCountdown from '../hooks/useTripCountdown';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { getTripMessage, getTripTheme } from '../utils/tripCharm';
+import { formatUtcDate, formatUtcTime, formatUtcWeekday, toDate, toUtcDateKey } from '../utils/dateUtils';
+import TripScene from './TripScene';
 
-const TripCountdown = ({ startDate, endDate, tripName }) => {
-  const { days, hours, minutes, hasStarted, hasEnded, dayOfTrip } = useTripCountdown(startDate, endDate);
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  // Mensagens de felicidade que mudam a cada dia
-  const getDailyMessage = (day) => {
-    const messages = [
-      { emoji: "🎉", text: "Sua aventura começou!", icon: Plane },
-      { emoji: "🌅", text: "Cada amanhecer traz novas descobertas!", icon: Sun },
-      { emoji: "📸", text: "Capturando momentos inesquecíveis!", icon: Camera },
-      { emoji: "🗺️", text: "Explorando novos horizontes!", icon: MapPin },
-      { emoji: "⭐", text: "Vivendo momentos únicos!", icon: Star },
-      { emoji: "💫", text: "Criando memórias especiais!", icon: Heart },
-      { emoji: "🌟", text: "Cada dia é uma nova página da sua história!", icon: Calendar },
-      { emoji: "🎊", text: "Aproveitando cada segundo desta jornada!", icon: Plane },
-      { emoji: "🌈", text: "Descobrindo a magia dos novos lugares!", icon: MapPin },
-      { emoji: "✨", text: "Transformando sonhos em realidade!", icon: Star },
-      { emoji: "🎆", text: "Celebrando a vida em cada momento!", icon: Heart },
-      { emoji: "🌺", text: "Florescendo com cada experiência!", icon: Sun },
-      { emoji: "🦋", text: "Voando alto rumo a novas aventuras!", icon: Plane },
-      { emoji: "🎵", text: "A trilha sonora perfeita da sua viagem!", icon: Heart },
-      { emoji: "🌙", text: "Noites mágicas e dias inesquecíveis!", icon: Moon }
-    ];
-    
-    const messageIndex = (day - 1) % messages.length;
-    return messages[messageIndex];
-  };
+// O céu amanhece conforme a viagem chega: noite estrelada quando falta muito,
+// sol nascendo na última semana. Tons escuros para o texto branco continuar legível.
+const SKIES = {
+  noite: 'linear-gradient(170deg, #0A1A25 0%, #112E41 55%, #1E4763 100%)',
+  madrugada: 'linear-gradient(170deg, #0E2533 0%, #1E4763 55%, #7D3A1D 100%)',
+  alvorada: 'linear-gradient(170deg, #163A52 0%, #5E2C16 60%, #9E4A24 100%)',
+  dia: 'linear-gradient(170deg, #1E4763 0%, #9E4A24 60%, #B0532A 100%)'
+};
 
-  if (!startDate) return null;
+const getSky = ({ phase, days }) => {
+  if (phase !== 'before') return 'dia';
+  if (days > 30) return 'noite';
+  return days > 7 ? 'madrugada' : 'alvorada';
+};
+
+// Posições fixas, em % do cartão: [esquerda, topo, tamanho em px]
+const STARS = [
+  [6, 14, 2], [13, 38, 3], [21, 9, 2], [29, 27, 2], [24, 4, 3], [76, 4, 2],
+  [71, 30, 2], [79, 8, 3], [86, 24, 2], [93, 13, 2], [9, 60, 2], [91, 52, 3]
+];
+
+const Stars = () => (
+  <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+    {STARS.map(([left, top, size]) => (
+      <span
+        key={`${left}-${top}`}
+        className="absolute rounded-full bg-white/60"
+        style={{ left: `${left}%`, top: `${top}%`, width: size, height: size }}
+      />
+    ))}
+  </div>
+);
+
+// Arco do voo, em coordenadas de 0 a 100 (curva quadrática de Bézier)
+const ARC = { from: [6, 85], control: [50, -15], to: [94, 85] };
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+/** Avião no caminho entre o dia em que a viagem foi criada e o embarque. */
+const FlightPath = ({ progress, emoji, still }) => {
+  const { from, control, to } = ARC;
+  const bend = mix(from, control, progress);
+  const plane = mix(bend, mix(control, to, progress), progress);
 
   return (
-    <motion.div
-      className="bg-gradient-to-br from-ocean to-aqua rounded-2xl p-6 text-white shadow-xl"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: 0.1 }}
-      whileHover={{ scale: 1.02 }}
+    <div className="relative h-16 max-w-md mx-auto" aria-hidden="true">
+      <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
+        <path
+          d={`M${from} Q${control} ${to}`}
+          stroke="white" strokeOpacity="0.4" strokeWidth="2" strokeDasharray="2 7"
+          strokeLinecap="round" vectorEffect="non-scaling-stroke"
+        />
+        <path
+          d={`M${from} Q${bend} ${plane}`}
+          stroke="white" strokeOpacity="0.9" strokeWidth="2"
+          strokeLinecap="round" vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <span
+        className="absolute text-xl leading-none -translate-x-1/2 -translate-y-1/2"
+        style={{ left: `${to[0] + 3}%`, top: `${to[1]}%` }}
+      >
+        {emoji}
+      </span>
+      <div
+        className="absolute -translate-x-1/2 -translate-y-1/2"
+        style={{ left: `${plane[0]}%`, top: `${plane[1]}%` }}
+      >
+        <motion.div
+          animate={still ? undefined : { y: [0, -3, 0] }}
+          transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+        >
+          {/* O ícone aponta para a diagonal: 45° deixa o avião na horizontal */}
+          <Plane
+            className="w-6 h-6 text-white fill-white"
+            style={{ transform: `rotate(${45 + (progress - 0.5) * 50}deg)` }}
+          />
+        </motion.div>
+      </div>
+    </div>
+  );
+};
+
+// Sem data de criação (viagem antiga), considera 90 dias de espera
+const getProgress = ({ days, start }, createdAt) => {
+  const created = toDate(createdAt);
+  const total = created ? Math.round((start - created) / DAY_MS) : 90;
+  return Math.min(0.9, Math.max(0.04, 1 - days / Math.max(total, days, 1)));
+};
+
+const formatMinutes = (minutes) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest}min`;
+  return rest ? `${hours}h ${rest}min` : `${hours}h`;
+};
+
+const formatNextDay = ({ days, minutesToMidnight }) => {
+  const wait = formatMinutes(minutesToMidnight);
+  if (days === 1) return `Em ${wait}, chega o grande dia`;
+  return days === 2 ? `Em ${wait}, falta só 1 dia` : `Em ${wait}, faltam ${days - 1} dias`;
+};
+
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+const formatEvent = (event) => {
+  const title = event.title?.trim() || 'Programa sem título';
+  // Evento salvo sem horário fica gravado como meia-noite
+  const time = formatUtcTime(event.date);
+  return time === '00:00' ? title : `${title}, ${time}`;
+};
+
+// Uma linha tirada do roteiro de verdade: a primeira parada na última semana,
+// a programação do dia durante a viagem
+const getAgendaLine = ({ phase, days, today }, events) => {
+  const dated = events
+    .filter(event => toDate(event.date))
+    .sort((a, b) => toDate(a.date) - toDate(b.date));
+
+  if (phase === 'before') {
+    return days <= 7 && dated[0] ? `Primeira parada do roteiro: ${formatEvent(dated[0])}` : '';
+  }
+  if (phase === 'during') {
+    const todayEvents = dated.filter(event => toUtcDateKey(event.date) === toUtcDateKey(today));
+    if (!todayEvents.length) return 'Nada marcado para hoje: dia livre para inventar.';
+    return `Hoje no roteiro: ${formatEvent(todayEvents[0])}${
+      todayEvents.length > 1 ? ` e mais ${todayEvents.length - 1}` : ''}`;
+  }
+  return '';
+};
+
+const TripCountdown = ({ tripId, startDate, endDate, tripName, destination, createdAt, events = [] }) => {
+  const countdown = useTripCountdown(startDate, endDate);
+  const still = useReducedMotion();
+
+  if (!countdown) return null;
+
+  const { phase, days, dayOfTrip, totalDays, start } = countdown;
+  const trip = { destination, tripName, seed: tripId };
+  const theme = getTripTheme(trip);
+  const message = getTripMessage(countdown, trip);
+  const agenda = getAgendaLine(countdown, events);
+  const sky = getSky(countdown);
+
+  return (
+    <section
+      className="relative overflow-hidden rounded-2xl px-5 pt-6 pb-20 text-center text-white shadow-xl"
+      style={{ backgroundImage: SKIES[sky] }}
+      aria-label="Contagem da viagem"
     >
-      {hasEnded ? (
-        <motion.div 
-          className="text-center"
-          initial={{ scale: 0.9 }}
-          animate={{ scale: 1 }}
-          transition={{ duration: 0.3 }}
+      {(sky === 'noite' || sky === 'madrugada') && <Stars />}
+      <TripScene scene={theme.scene} />
+
+      <div className="relative">
+        {tripName && (
+          <p className="text-sm font-medium text-white/85 break-words">{tripName}</p>
+        )}
+
+        <motion.div
+          key={`${phase}-${days}-${dayOfTrip}`}
+          initial={still ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4 }}
         >
-          <div className="flex items-center justify-center gap-3 mb-4">
-            <motion.div
-              className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center"
-              animate={{ scale: [1, 1.1, 1] }}
-              transition={{ duration: 2, repeat: Infinity }}
-            >
-              <Heart className="w-6 h-6 text-white" />
-            </motion.div>
-          </div>
-          <h3 className="text-2xl font-bold mb-2">💖 Viagem Concluída!</h3>
-          <p className="text-white/80 text-lg">Que as memórias sejam eternas!</p>
+          {phase === 'before' && (
+            <h2 className="mt-3 font-display text-white">
+              <span className="block text-lg">{days === 1 ? 'Falta' : 'Faltam'}</span>
+              <span className="block text-7xl sm:text-8xl font-bold leading-none my-1">{days}</span>
+              <span className="block text-2xl font-semibold">{days === 1 ? 'dia' : 'dias'}</span>
+            </h2>
+          )}
+          {phase === 'during' && (
+            <h2 className="mt-3 font-display text-white">
+              <span className="block text-5xl sm:text-6xl font-bold leading-tight">Dia {dayOfTrip}</span>
+              {totalDays > 1 && <span className="block text-lg">de {totalDays}</span>}
+            </h2>
+          )}
+          {phase === 'after' && (
+            <h2 className="mt-3 font-display text-3xl sm:text-4xl font-bold text-white">Que viagem!</h2>
+          )}
+
+          <p className="mt-4 mx-auto max-w-md text-lg leading-snug text-balance">
+            <span aria-hidden="true">{message.emoji} </span>{message.text}
+          </p>
         </motion.div>
-      ) : hasStarted ? (
-        <motion.div 
-          className="text-center"
-          initial={{ scale: 0.9 }}
-          animate={{ scale: 1 }}
-          transition={{ duration: 0.3 }}
-        >
-          <div className="flex items-center justify-center gap-3 mb-4">
-            {(() => {
-              const dailyMessage = getDailyMessage(dayOfTrip);
-              const IconComponent = dailyMessage.icon;
-              return (
-                <motion.div
-                  className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center"
-                  animate={{ scale: [1, 1.1, 1] }}
-                  transition={{ duration: 2, repeat: Infinity }}
-                  key={dayOfTrip} // Força re-render quando muda o dia
-                >
-                  <IconComponent className="w-6 h-6 text-white" />
-                </motion.div>
-              );
-            })()}
-          </div>
-          
-          <motion.div
-            key={dayOfTrip} // Anima quando muda o dia
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <h3 className="text-2xl font-bold mb-2">
-              {getDailyMessage(dayOfTrip).emoji} Dia {dayOfTrip}
-            </h3>
-            <p className="text-white/90 text-lg mb-4">
-              {getDailyMessage(dayOfTrip).text}
-            </p>
-            <p className="text-white/70 text-sm">
-              {tripName ? `Vivendo ${tripName}` : 'Vivendo sua aventura especial'} ✨
-            </p>
-          </motion.div>
-        </motion.div>
-      ) : (
-        <div>
-          <div className="text-center mb-6">
-            <div className="flex items-center justify-center gap-3 mb-4">
-              <motion.div
-                className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center"
-                animate={{ rotate: 360 }}
-                transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
-              >
-                <Clock className="w-6 h-6 text-white" />
-              </motion.div>
+
+        {phase === 'before' && (
+          <>
+            <div className="mt-4">
+              <FlightPath progress={getProgress(countdown, createdAt)} emoji={theme.emoji} still={still} />
             </div>
-            
-            <h3 className="text-xl font-bold mb-2">⏰ Contagem Regressiva</h3>
-            <p className="text-white/80 text-sm">
-              {tripName ? `Para ${tripName}` : 'Para sua viagem especial'}
+            <p className="mt-3 text-sm font-medium">
+              {formatUtcWeekday(start)}, {formatUtcDate(start)}
             </p>
-          </div>
-          
-          <div className="grid grid-cols-3 gap-4">
-            <motion.div 
-              className="bg-white/15 backdrop-blur-sm rounded-xl p-4 text-center"
-              whileHover={{ scale: 1.05, backgroundColor: "rgba(255,255,255,0.2)" }}
-              transition={{ duration: 0.2 }}
+            <p className="mt-1 text-sm text-white/85">{formatNextDay(countdown)}</p>
+          </>
+        )}
+
+        {agenda && <p className="mt-3 mx-auto max-w-md text-sm text-white/90 break-words">{agenda}</p>}
+
+        {phase === 'after' && (
+          <>
+            <p className="mt-2 text-sm text-white/90">
+              {[
+                plural(totalDays, 'dia', 'dias'),
+                events.length > 0 && plural(events.length, 'programa no roteiro', 'programas no roteiro')
+              ].filter(Boolean).join(' e ')}
+            </p>
+            <Link
+              to="/historia"
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-semibold text-ocean"
             >
-              <motion.div 
-                className="text-3xl font-bold mb-1"
-                key={days}
-                initial={{ scale: 1.3 }}
-                animate={{ scale: 1 }}
-                transition={{ duration: 0.4, type: "spring" }}
-              >
-                {days}
-              </motion.div>
-              <div className="text-xs opacity-80 uppercase tracking-wider font-medium">
-                {days === 1 ? 'Dia' : 'Dias'}
-              </div>
-            </motion.div>
-            
-            <motion.div 
-              className="bg-white/15 backdrop-blur-sm rounded-xl p-4 text-center"
-              whileHover={{ scale: 1.05, backgroundColor: "rgba(255,255,255,0.2)" }}
-              transition={{ duration: 0.2 }}
-            >
-              <motion.div 
-                className="text-3xl font-bold mb-1"
-                key={hours}
-                initial={{ scale: 1.3 }}
-                animate={{ scale: 1 }}
-                transition={{ duration: 0.4, type: "spring" }}
-              >
-                {hours}
-              </motion.div>
-              <div className="text-xs opacity-80 uppercase tracking-wider font-medium">
-                {hours === 1 ? 'Hora' : 'Horas'}
-              </div>
-            </motion.div>
-            
-            <motion.div 
-              className="bg-white/15 backdrop-blur-sm rounded-xl p-4 text-center"
-              whileHover={{ scale: 1.05, backgroundColor: "rgba(255,255,255,0.2)" }}
-              transition={{ duration: 0.2 }}
-            >
-              <motion.div 
-                className="text-3xl font-bold mb-1"
-                key={minutes}
-                initial={{ scale: 1.3 }}
-                animate={{ scale: 1 }}
-                transition={{ duration: 0.4, type: "spring" }}
-              >
-                {minutes}
-              </motion.div>
-              <div className="text-xs opacity-80 uppercase tracking-wider font-medium">
-                {minutes === 1 ? 'Min' : 'Mins'}
-              </div>
-            </motion.div>
-          </div>
-          
-          <div className="mt-6 text-center">
-            {days === 0 && hours === 0 && (
-              <motion.div 
-                className="flex items-center justify-center gap-2"
-                animate={{ opacity: [0.7, 1, 0.7] }}
-                transition={{ duration: 2, repeat: Infinity }}
-              >
-                <Plane className="w-4 h-4" />
-                <p className="text-sm font-medium">Partida iminente!</p>
-              </motion.div>
-            )}
-            
-            {days <= 7 && days > 0 && (
-              <motion.div 
-                className="flex items-center justify-center gap-2"
-                animate={{ scale: [1, 1.05, 1] }}
-                transition={{ duration: 2, repeat: Infinity }}
-              >
-                <Heart className="w-4 h-4" />
-                <p className="text-sm font-medium">Última semana! 🧳</p>
-              </motion.div>
-            )}
-            
-            {days > 7 && (
-              <motion.div 
-                className="flex items-center justify-center gap-2 opacity-80"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 0.8 }}
-                transition={{ delay: 0.5 }}
-              >
-                <Calendar className="w-4 h-4" />
-                <p className="text-sm">A aventura está se aproximando...</p>
-              </motion.div>
-            )}
-          </div>
-        </div>
-      )}
-    </motion.div>
+              <BookOpen className="w-5 h-5" />
+              Reler a história
+            </Link>
+          </>
+        )}
+      </div>
+    </section>
   );
 };
 
