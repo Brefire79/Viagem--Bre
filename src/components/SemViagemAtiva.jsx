@@ -19,7 +19,6 @@ const SemViagemAtiva = () => {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <ConfirmarEmail />
       <div className="empty-state animate-fade-in">
         <div className="w-20 h-20 bg-ocean-50 rounded-full flex items-center justify-center mb-6 animate-bounce-subtle">
           <Plane className="w-10 h-10 text-ocean" />
@@ -42,6 +41,8 @@ const SemViagemAtiva = () => {
           </Link>
         )}
       </div>
+
+      <ConfirmarEmail />
 
       <NovaViagemModal open={showNovaViagem} onClose={() => setShowNovaViagem(false)} />
     </div>

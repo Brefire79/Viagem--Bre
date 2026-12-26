@@ -333,8 +333,6 @@ const GerenciarViagemPage = () => {
         </motion.div>
       )}
 
-      <ConfirmarEmail />
-
       {/* Viagens ativas: criar e trocar */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -1143,6 +1141,8 @@ const GerenciarViagemPage = () => {
       )}
       </>
       )}
+
+      <ConfirmarEmail />
     </div>
   );
 };
