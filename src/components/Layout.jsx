@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Calendar, DollarSign, BookOpen, TrendingUp, LogOut, Menu, X, Settings } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { loginState } from '../utils/convitesLink';
 import { iconButtonVariants } from '../utils/motionVariants';
 
 const Layout = ({ children }) => {
@@ -15,7 +16,7 @@ const Layout = ({ children }) => {
     try {
       const result = await logout();
       if (result.success) {
-        navigate('/login');
+        navigate('/login', { state: loginState(location.pathname) });
       }
     } catch (error) {
       console.error('Erro ao fazer logout:', error);

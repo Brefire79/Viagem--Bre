@@ -243,6 +243,18 @@ mostra a mensagem. Todo formulário também precisa de trava de envio (`if (savi
 
 Ainda esperam o servidor: `createTrip`, `endTrip` e participantes. A lixeira espera de propósito.
 
+### 14. Convite por link só dá direito de pedir
+
+`src/utils/convitesLink.js`: o id de `invites/{id}` é o segredo do link. Quem abre `/convite/:id` pede
+para entrar; quem criou o link aprova, e a mesma transação grava `status: 'approved'` e põe a pessoa em
+`participants`. As regras acham o pedido por `trips.lastInviteId`, então não grave esse campo em outro
+lugar. Ao mudar qualquer campo de `invites`, mude também a lista de campos aceitos no `firestore.rules`.
+
+O prazo de 48h é conferido pela hora do servidor nas regras; o do código serve só para a tela.
+
+Com regras sem `invites` no ar, a leitura é recusada e o botão some (`linkInvitesAvailable`). Se ele
+não aparecer, confira primeiro se as regras foram publicadas.
+
 ---
 
 ## Modelo de dados (Firestore)
@@ -252,6 +264,7 @@ Ainda esperam o servidor: `createTrip`, `endTrip` e participantes. A lixeira esp
 | `trips`    | `name`, `destination`, `startDate`, `endDate` (strings), `participants[]` (uids), `pendingParticipants[]` (emails), `createdBy`, `status`, `deletedAt` (só na lixeira) |
 | `events`   | `tripId`, `type`, `title`, `description`, `date` (Timestamp UTC), `time`, `location`, `createdBy` |
 | `expenses` | `tripId`, `description`, `amount`, `category`, `paidBy`, `splitBetween[]`, `status`, `date` |
+| `invites`  | `tripId`, `tripName`, `inviterName`, `createdBy`, `createdAt`, `status` (`open`/`requested`/`approved`), `requestedBy`, `requesterName`, `requesterEmail`, `requesterVerified` |
 | `users`    | `uid`, `displayName`, `email`                                                     |
 
 Tipos de evento válidos: `voo`, `transfer`, `hospedagem`, `passeio`, `alimentacao`.

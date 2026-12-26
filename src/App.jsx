@@ -4,9 +4,11 @@ import { AnimatePresence } from 'framer-motion';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { TripProvider } from './contexts/TripContext';
 import Layout from './components/Layout';
+import PedidosConvite from './components/PedidosConvite';
 import SyncNotice from './components/SyncNotice';
 import TripGate from './components/TripGate';
 import UpdateNotification from './components/UpdateNotification';
+import { loginState } from './utils/convitesLink';
 
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const RoteiroPage = lazy(() => import('./pages/RoteiroPage'));
@@ -14,6 +16,7 @@ const FinanceiroPage = lazy(() => import('./pages/FinanceiroPage'));
 const HistoriaPage = lazy(() => import('./pages/HistoriaPage'));
 const CambioPage = lazy(() => import('./pages/CambioPage'));
 const GerenciarViagemPage = lazy(() => import('./pages/GerenciarViagemPage'));
+const ConvitePage = lazy(() => import('./pages/ConvitePage'));
 
 const PageFallback = () => (
   <div className="flex h-screen items-center justify-center text-slate-600">
@@ -24,9 +27,10 @@ const PageFallback = () => (
 // Componente de rota protegida
 const ProtectedRoute = ({ children }) => {
   const { user } = useAuth();
+  const { pathname } = useLocation();
   
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={loginState(pathname)} />;
   }
   
   return children;
@@ -35,9 +39,10 @@ const ProtectedRoute = ({ children }) => {
 // Componente de rota pública (redireciona se já autenticado)
 const PublicRoute = ({ children }) => {
   const { user } = useAuth();
+  const { state } = useLocation();
   
   if (user) {
-    return <Navigate to="/roteiro" replace />;
+    return <Navigate to={state?.from || '/roteiro'} replace />;
   }
   
   return children;
@@ -50,6 +55,7 @@ const ProtectedShell = () => (
   <ProtectedRoute>
     <Layout>
       <SyncNotice />
+      <PedidosConvite />
       <TripGate>
         <Outlet />
       </TripGate>
@@ -82,6 +88,7 @@ function AppRoutes() {
             <Route path="/historia" element={<HistoriaPage />} />
             <Route path="/cambio" element={<CambioPage />} />
             <Route path="/gerenciar" element={<GerenciarViagemPage />} />
+            <Route path="/convite/:inviteId" element={<ConvitePage />} />
           </Route>
 
           {/* Rota 404 */}

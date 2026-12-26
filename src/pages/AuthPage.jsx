@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Plane, Mail, Lock, User } from 'lucide-react';
 
@@ -11,6 +12,7 @@ const AuthPage = () => {
   const [loading, setLoading] = useState(false);
   
   const { login, register } = useAuth();
+  const { state } = useLocation(); // `from` só existe para quem veio de um link de convite
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -60,6 +62,12 @@ const AuthPage = () => {
 
         {/* Card de autenticação */}
         <div className="card">
+          {state?.from && (
+            <p className="info-message mb-6">
+              Você recebeu um convite de viagem. Entre ou crie sua conta para continuar.
+            </p>
+          )}
+
           {/* Tabs */}
           <div className="flex gap-2 mb-6 p-1 bg-sand-200 rounded-xl">
             <button
