@@ -1,15 +1,8 @@
 rules_version = '2';
 
-// =============================================================================
-// NOTA DE SEGURANCA (v1 - uso familiar/pequeno):
-// A regra `isPendingInvite` usada em `match /trips/{tripId} -> allow update`
-// e necessaria porque, em src/contexts/AuthContext.jsx, o usuario se
-// auto-adiciona ao array `participants` ao logar/registrar com um convite
-// pendente. Porem, do jeito atual, ela permite que um convidado pendente
-// faca QUALQUER update na trip - nao apenas aceitar o convite.
-// Para uso familiar/pequeno isto e aceitavel como v1.
-// A medio prazo, a aceitacao de convite deve migrar para uma Cloud Function.
-// =============================================================================
+// Publicar SO depois de o app com convite por e-mail confirmado estar no ar e
+// instalado nos celulares: a versao 1.9.0 e anteriores listam usuarios e
+// adicionam gente direto em `participants`, o que estas regras recusam.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -32,8 +25,16 @@ service cloud.firestore {
 
     // ===== USERS =====
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isOwner(userId);
+      // So `get`, pelo uid: listar expunha nome e e-mail de todo mundo
+      allow get: if isSignedIn();
+      // O e-mail do perfil e o da conta, para ninguem se passar por outra pessoa
+      function ownEmail() {
+        return request.resource.data.email.lower() == request.auth.token.email.lower();
+      }
+      allow create: if isOwner(userId) && ownEmail();
+      allow update: if isOwner(userId) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || ownEmail());
+      allow delete: if isOwner(userId);
     }
 
     // ===== TRIPS =====
@@ -44,27 +45,46 @@ service cloud.firestore {
       function isTripParticipant() {
         return isSignedIn() && request.auth.uid in resource.data.get('participants', []);
       }
-      // Convidado pendente identificado pelo e-mail do token de auth
+      // Convidado pendente: e-mail do token, e so se ja foi confirmado. Sem isso
+      // bastava criar conta com o e-mail de outra pessoa para entrar na viagem.
       function isPendingInvite() {
         return isSignedIn() &&
                request.auth.token.email != null &&
+               request.auth.token.email_verified == true &&
                request.auth.token.email.lower() in resource.data.get('pendingParticipants', []);
+      }
+
+      function changedKeys() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      function people(data) {
+        return data.get('participants', []).toSet();
+      }
+      // Aceitar o convite: entra so o proprio uid, sai so o proprio e-mail
+      function acceptsInvite() {
+        return isPendingInvite() &&
+               changedKeys().hasOnly(['participants', 'pendingParticipants', 'updatedAt']) &&
+               people(request.resource.data) == people(resource.data).union([request.auth.uid].toSet()) &&
+               request.resource.data.pendingParticipants.toSet() ==
+                 resource.data.pendingParticipants.toSet().difference([request.auth.token.email.lower()].toSet());
       }
 
       allow read: if isTripParticipant() || isPendingInvite();
 
       allow create: if isSignedIn() &&
                        request.auth.uid == request.resource.data.createdBy &&
-                       request.auth.uid in request.resource.data.participants;
+                       request.resource.data.participants == [request.auth.uid];
 
-      // Participante pode atualizar, desde que NAO remova o criador da lista.
-      // Convidado pendente pode atualizar para aceitar o convite (ver NOTA acima).
+      // Participante edita a viagem, convida e remove, mas nao troca o criador,
+      // nao o remove e nao poe ninguem direto em `participants`: gente nova so
+      // entra aceitando o convite.
       // `deletedAt` (lixeira) so muda pela mao de quem criou a viagem.
-      allow update: if ((isTripParticipant() &&
-                         resource.data.createdBy in request.resource.data.participants)
-                        || isPendingInvite()) &&
-                       (isOwner(resource.data.createdBy) ||
-                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['deletedAt']));
+      allow update: if acceptsInvite() ||
+                       (isTripParticipant() &&
+                        !changedKeys().hasAny(['createdBy']) &&
+                        resource.data.createdBy in request.resource.data.participants &&
+                        people(resource.data).hasAll(people(request.resource.data)) &&
+                        (isOwner(resource.data.createdBy) || !changedKeys().hasAny(['deletedAt'])));
 
       allow delete: if isOwner(resource.data.createdBy);
     }
@@ -75,7 +95,9 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isParticipant(request.resource.data.tripId) &&
                        request.auth.uid == request.resource.data.createdBy;
-      allow update: if isParticipant(resource.data.tripId);
+      // tripId fixo: nao da para mover o evento para outra viagem
+      allow update: if isParticipant(resource.data.tripId) &&
+                       request.resource.data.tripId == resource.data.tripId;
       // Qualquer participante, como nas despesas. Restringir a quem criou o
       // evento fazia a exclusao da viagem falhar no meio e perder dados.
       allow delete: if isParticipant(resource.data.tripId);
@@ -89,6 +111,7 @@ service cloud.firestore {
                        request.resource.data.paidBy in tripData(request.resource.data.tripId).participants &&
                        request.resource.data.amount > 0;
       allow update: if isParticipant(resource.data.tripId) &&
+                       request.resource.data.tripId == resource.data.tripId &&
                        request.resource.data.amount > 0;
       allow delete: if isParticipant(resource.data.tripId);
     }
