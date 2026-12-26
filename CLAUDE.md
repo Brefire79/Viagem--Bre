@@ -105,6 +105,7 @@ Existem viagens e despesas criadas antes das validações atuais. Sempre program
 - `expense.splitBetween` pode estar **ausente** → cair para `[expense.paidBy]`
 - `expense.status` pode estar ausente → tratar como `'pago'` (regra usada no Financeiro)
 - `expense.category` pode estar ausente → `'outros'`
+- `event.type` pode estar ausente ou ser desconhecido → mostrar como "Evento" (derrubava o Roteiro)
 - `expense.amount` pode virar `NaN` → normalizar com `Number()` + checagem
 
 Ler `exp.splitBetween.length` direto já derrubou a aba História inteira (tela branca).
