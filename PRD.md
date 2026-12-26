@@ -43,8 +43,8 @@ uma versão impressa para levar na mochila.
 
 - Cadastro e login por e-mail/senha (Firebase Auth).
 - Uma pessoa cria a viagem (nome, destino, data de início e fim).
-- Convite por e-mail. Se o convidado ainda não tem conta, fica em `pendingParticipants` e entra
-  automaticamente ao se cadastrar.
+- Convite por e-mail. O convidado fica em `pendingParticipants` e entra ao abrir o app com o e-mail
+  confirmado, tenha ou não conta antes. O app não envia o convite: quem convida avisa a pessoa.
 - Múltiplas viagens por usuário, com arquivamento. A viagem ativa é a primeira não arquivada.
 
 ### 3.2 Aba Roteiro

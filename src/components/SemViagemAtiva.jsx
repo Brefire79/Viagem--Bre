@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plane, Plus } from 'lucide-react';
 import { useTrip } from '../contexts/TripContext';
+import ConfirmarEmail from './ConfirmarEmail';
 import NovaViagemModal from './NovaViagemModal';
 
 /**
@@ -18,6 +19,7 @@ const SemViagemAtiva = () => {
 
   return (
     <div className="max-w-4xl mx-auto">
+      <ConfirmarEmail />
       <div className="empty-state animate-fade-in">
         <div className="w-20 h-20 bg-ocean-50 rounded-full flex items-center justify-center mb-6 animate-bounce-subtle">
           <Plane className="w-10 h-10 text-ocean" />
