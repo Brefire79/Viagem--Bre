@@ -2,7 +2,8 @@
  * Textos e clima do contador da viagem (TripCountdown).
  *
  * Tudo aqui é calculado a partir da viagem e do dia, sem sorteio: o grupo
- * inteiro abre o app e lê a mesma frase, que muda no dia seguinte.
+ * inteiro abre o app e lê a mesma frase, que muda no dia seguinte. Quem está em
+ * outro fuso troca de frase na própria meia-noite, junto com o número de dias.
  *
  * Ao escrever frases novas:
  * - não dependa da estação do ano nem do clima (Gramado em janeiro não tem frio);

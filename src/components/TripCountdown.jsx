@@ -116,9 +116,10 @@ const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 const formatEvent = (event) => {
   const title = event.title?.trim() || 'Programa sem título';
-  // Evento salvo sem horário fica gravado como meia-noite
+  // Evento salvo sem horário também fica gravado como meia-noite; só `time`
+  // diz se alguém marcou 00:00 de propósito
   const time = formatUtcTime(event.date);
-  return time === '00:00' ? title : `${title}, ${time}`;
+  return time === '00:00' && !event.time ? title : `${title}, ${time}`;
 };
 
 // Uma linha tirada do roteiro de verdade: a primeira parada na última semana,
