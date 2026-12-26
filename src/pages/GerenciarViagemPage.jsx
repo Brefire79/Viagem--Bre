@@ -5,6 +5,7 @@ import { useTrip } from '../contexts/TripContext';
 import { Users, Mail, Trash2, Edit2, Check, X, Archive, Eye, Calendar } from 'lucide-react';
 import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
+import TripBackup from '../components/TripBackup';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -51,6 +52,7 @@ const GerenciarViagemPage = () => {
         <div className="text-center py-12">
           <p className="text-sand-400 text-lg">Nenhuma viagem selecionada</p>
         </div>
+        <TripBackup />
       </div>
     );
   }
@@ -744,6 +746,8 @@ const GerenciarViagemPage = () => {
           )}
         </div>
       </motion.div>
+
+      <TripBackup />
 
       {/* Botão de Excluir Viagem (apenas para criador) */}
       {currentTrip.createdBy === user?.uid && !isViewingArchived && (
