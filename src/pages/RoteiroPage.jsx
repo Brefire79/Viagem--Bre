@@ -47,6 +47,9 @@ const RoteiroPage = () => {
     alimentacao: { icon: UtensilsCrossed, label: 'Alimentação', color: 'bg-orange-500' }
   };
 
+  // Evento antigo pode estar sem tipo ou com um que não existe mais
+  const unknownType = { icon: CalendarIcon, label: 'Evento', color: 'bg-sand-600' };
+
   // Função para abrir local no Google Maps
   const openLocationInMaps = (location) => {
     if (!location || location.trim() === '') {
@@ -65,6 +68,13 @@ const RoteiroPage = () => {
     // Validação de data
     if (!formData.date) {
       alert('Por favor, selecione uma data para o evento');
+      setLoading(false);
+      return;
+    }
+
+    // Evento antigo sem tipo: quem edita escolhe, em vez de o app decidir sozinho
+    if (!formData.type) {
+      alert('Por favor, escolha o tipo do evento');
       setLoading(false);
       return;
     }
@@ -172,8 +182,8 @@ const RoteiroPage = () => {
 
       setEditingEvent(event);
       setFormData({
-        type: event.type,
-        title: event.title,
+        type: event.type || '',
+        title: event.title || '',
         description: event.description || '',
         date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
         time: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
@@ -583,8 +593,7 @@ const RoteiroPage = () => {
                 ></motion.div>
                 
                 {groupedEvents[dateKey].map((event, eventIndex) => {
-                  const EventIcon = eventTypes[event.type].icon;
-                  const eventColor = eventTypes[event.type].color;
+                  const { icon: EventIcon, label: eventLabel, color: eventColor } = eventTypes[event.type] || unknownType;
 
                   return (
                     <motion.div 
@@ -623,7 +632,7 @@ const RoteiroPage = () => {
                               <div className="flex-1">
                                 <div className="flex items-center gap-2 mb-1">
                                   <span className={`badge ${eventColor} bg-opacity-20 text-xs font-semibold`}>
-                                    {eventTypes[event.type].label}
+                                    {eventLabel}
                                   </span>
                                   <span className="text-xs text-sand-400">•</span>
                                   <span className="text-xs text-sand-500 flex items-center gap-1">
