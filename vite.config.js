@@ -19,12 +19,12 @@ export default defineConfig({
       filename: 'service-worker.js',
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['icon-192.svg', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['icon-192.svg', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
       manifest: {
         id: '/',
-        name: 'Viagem Breno & Claudia',
-        short_name: 'Bre & Clau',
-        description: 'Planeje sua viagem de forma colaborativa com controle financeiro completo',
+        name: 'Plano de Viagem',
+        short_name: 'Plano de Viagem',
+        description: 'Planeje viagens em grupo: roteiro, gastos e história em um só lugar',
         theme_color: '#1E4763',
         background_color: '#F7F1E4',
         display: 'standalone',
@@ -33,19 +33,19 @@ export default defineConfig({
         scope: '/',
         icons: [
           {
-            src: '/pwa-192x192.png?v=2',
+            src: '/pwa-192x192.png?v=3',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any'
           },
           {
-            src: '/pwa-512x512.png?v=2',
+            src: '/pwa-512x512.png?v=3',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any'
           },
           {
-            src: '/pwa-512x512.png?v=2',
+            src: '/pwa-maskable-512x512.png?v=3',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable'

@@ -39,11 +39,9 @@ const Layout = ({ children }) => {
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-ocean to-aqua rounded-xl flex items-center justify-center">
-                <span className="text-white font-bold text-lg">V</span>
-              </div>
+              <img src="/icon.svg?v=3" alt="Plano de Viagem" className="w-10 h-10" />
               <div className="hidden sm:block">
-                <h1 className="text-xl font-bold text-dark">Viagem Breno & Claudia</h1>
+                <h1 className="text-xl font-bold text-dark">Plano de Viagem</h1>
                 <p className="text-xs text-sand-500">{user?.displayName || user?.email}</p>
               </div>
             </div>

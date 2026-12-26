@@ -38,7 +38,7 @@ export const isInviteOpen = (invite) => {
 };
 
 export const whatsappUrl = (invite) => {
-  const text = `Oi! Quero te convidar para a viagem "${invite.tripName}". `
+  const text = `Oi! Quero te convidar para a viagem "${invite.tripName}" no app Plano de Viagem. `
     + 'Abra o link, entre com a sua conta e peça para participar. '
     + `O link vale por 48 horas e só para uma pessoa: ${inviteUrl(invite.id)}`;
   return `https://wa.me/?text=${encodeURIComponent(text)}`;

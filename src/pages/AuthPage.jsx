@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Plane, Mail, Lock, User } from 'lucide-react';
+import { Mail, Lock, User } from 'lucide-react';
 
 const AuthPage = () => {
   const [isLogin, setIsLogin] = useState(true);
@@ -53,10 +53,8 @@ const AuthPage = () => {
       <div className="w-full max-w-md animate-fade-in">
         {/* Logo/Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-white rounded-full shadow-lg mb-4">
-            <Plane className="w-10 h-10 text-ocean" />
-          </div>
-          <h1 className="text-4xl font-bold text-white mb-2">Viagem Breno & Claudia</h1>
+          <img src="/icon.svg?v=3" alt="" className="w-20 h-20 mx-auto mb-4 drop-shadow-lg" />
+          <h1 className="text-4xl font-bold text-white mb-2">Plano de Viagem</h1>
           <p className="text-ocean-50">Planeje sua viagem em grupo com facilidade</p>
         </div>
 
