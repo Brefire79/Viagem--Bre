@@ -157,6 +157,14 @@ Para trocar de viagem use **`selectTrip(tripId)`**, nunca `setCurrentTrip` diret
 registra a escolha, então o próximo snapshot do Firestore volta para a primeira viagem ativa e o
 app parece "não ter atualizado".
 
+Para encerrar use **`endTrip(tripId)`**: ele arquiva e abre outra viagem ativa (ou nenhuma). `createTrip`
+já abre a viagem criada. Viagem encerrada só volta sozinha ao iniciar o app se o usuário a abriu pelo
+Histórico (`openedArchivedTripId` no localStorage). Já com o app em uso, uma viagem encerrada por outra
+pessoa continua na tela: trocar sozinho faria um formulário aberto salvar na viagem errada.
+
+Página sem viagem aberta mostra `src/components/SemViagemAtiva.jsx`; a criação fica em
+`src/components/NovaViagemModal.jsx`. Não recrie o formulário nas páginas.
+
 Ao mexer em qualquer aba, considere: viagem sem eventos, viagem sem despesas, viagem arquivada e
 viagem com dados antigos.
 
