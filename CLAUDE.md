@@ -224,7 +224,7 @@ então quem decide se deu certo é o campo `result === 'success'`, nunca o statu
 
 | Coleção    | Campos principais                                                                 |
 |------------|-----------------------------------------------------------------------------------|
-| `trips`    | `name`, `destination`, `startDate`, `endDate` (strings), `participants[]` (uids), `pendingParticipants[]` (emails), `createdBy`, `status` |
+| `trips`    | `name`, `destination`, `startDate`, `endDate` (strings), `participants[]` (uids), `pendingParticipants[]` (emails), `createdBy`, `status`, `deletedAt` (só na lixeira) |
 | `events`   | `tripId`, `type`, `title`, `description`, `date` (Timestamp UTC), `time`, `location`, `createdBy` |
 | `expenses` | `tripId`, `description`, `amount`, `category`, `paidBy`, `splitBetween[]`, `status`, `date` |
 | `users`    | `uid`, `displayName`, `email`                                                     |

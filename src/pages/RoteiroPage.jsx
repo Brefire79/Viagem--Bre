@@ -210,7 +210,10 @@ const RoteiroPage = () => {
 
   const handleDeleteEvent = async (eventId) => {
     if (window.confirm('Tem certeza que deseja excluir este evento?')) {
-      await deleteEvent(eventId);
+      const result = await deleteEvent(eventId);
+      if (!result.success) {
+        alert('Não foi possível excluir o evento. Ele continua no roteiro.');
+      }
     }
   };
 

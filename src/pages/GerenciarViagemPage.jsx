@@ -6,6 +6,8 @@ import NovaViagemModal from '../components/NovaViagemModal';
 import { Users, Mail, Trash2, Edit2, Check, X, Archive, Eye, Calendar, Plus } from 'lucide-react';
 import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
+import TripBackup from '../components/TripBackup';
+import TripTrash from '../components/TripTrash';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -184,7 +186,7 @@ const GerenciarViagemPage = () => {
     const result = await deleteTrip(currentTrip.id);
     
     if (result.success) {
-      setSuccess('Viagem excluída com sucesso!');
+      setSuccess('Viagem movida para a lixeira.');
       setShowDeleteModal(false);
       setTimeout(() => setSuccess(''), 3000);
     } else {
@@ -558,11 +560,11 @@ const GerenciarViagemPage = () => {
                         </button>
                         <button
                           onClick={() => {
-                            if (window.confirm(`Tem certeza que deseja excluir permanentemente a viagem "${trip.name}"? Esta ação não pode ser desfeita.`)) {
+                            if (window.confirm(`Mover a viagem "${trip.name}" para a lixeira? Ela some para todos os participantes, e você pode restaurar depois.`)) {
                               setLoading(true);
                               deleteTrip(trip.id).then((result) => {
                                 if (result.success) {
-                                  setSuccess('Viagem excluída com sucesso!');
+                                  setSuccess('Viagem movida para a lixeira.');
                                   setTimeout(() => setSuccess(''), 3000);
                                 } else {
                                   setError(result.error || 'Erro ao excluir viagem');
@@ -576,7 +578,7 @@ const GerenciarViagemPage = () => {
                           className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-all flex items-center gap-2 whitespace-nowrap disabled:opacity-50"
                         >
                           <Trash2 className="w-4 h-4" />
-                          Apagar
+                          Excluir
                         </button>
                       </div>
                     </div>
@@ -588,6 +590,9 @@ const GerenciarViagemPage = () => {
       )}
 
       {/* Tudo daqui para baixo é da viagem aberta */}
+      <TripTrash />
+      <TripBackup />
+
       {currentTrip && (
       <>
       {/* Detalhes da Viagem */}
@@ -837,10 +842,10 @@ const GerenciarViagemPage = () => {
                 Zona de Perigo
               </h3>
               <p className="text-sand-300 text-sm mb-1">
-                Excluir permanentemente esta viagem e todos os dados relacionados.
+                Move esta viagem para a lixeira. Ela some para todos os participantes.
               </p>
               <p className="text-red-400 text-xs">
-                ⚠️ Esta ação não pode ser desfeita!
+                Você pode restaurar depois, com todos os eventos e despesas.
               </p>
             </div>
             <button
@@ -1113,21 +1118,10 @@ const GerenciarViagemPage = () => {
                 Excluir Viagem?
               </h3>
               <p className="text-sand-300 mb-4">
-                Tem certeza que deseja excluir permanentemente a viagem <strong>"{currentTrip.name}"</strong>?
+                A viagem <strong>"{currentTrip.name}"</strong> vai para a lixeira e some para todos os participantes.
               </p>
-              <div className="bg-red-900/30 border border-red-500/50 rounded-lg p-4 mb-4">
-                <p className="text-red-400 text-sm font-semibold mb-2">
-                  ⚠️ Esta ação irá excluir:
-                </p>
-                <ul className="text-red-300 text-sm text-left space-y-1">
-                  <li>• Todos os eventos do roteiro</li>
-                  <li>• Todas as despesas financeiras</li>
-                  <li>• Todos os registros da história</li>
-                  <li>• Dados de todos os participantes</li>
-                </ul>
-              </div>
-              <p className="text-red-400 font-bold text-sm">
-                Esta ação não pode ser desfeita!
+              <p className="text-sand-300 text-sm">
+                Eventos e despesas ficam guardados. Só você, que criou a viagem, pode restaurar ou apagar de vez.
               </p>
             </div>
 
@@ -1144,7 +1138,7 @@ const GerenciarViagemPage = () => {
                 disabled={loading}
                 className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 font-semibold"
               >
-                {loading ? 'Excluindo...' : 'Sim, Excluir'}
+                {loading ? 'Excluindo...' : 'Mover para a lixeira'}
               </button>
             </div>
           </motion.div>
