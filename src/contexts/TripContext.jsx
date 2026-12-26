@@ -18,10 +18,12 @@ import {
   arrayUnion,
   arrayRemove,
   disableNetwork,
-  enableNetwork
+  enableNetwork,
+  waitForPendingWrites
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
+import { settleWrite } from '../utils/offlineWrite';
 
 // Contexto da viagem
 const TripContext = createContext({});
@@ -84,6 +86,12 @@ export const TripProvider = ({ children }) => {
   const [error, setError] = useState(null);
   // Incrementado para forçar a reassinatura de todos os listeners do Firestore.
   const [reconnectToken, setReconnectToken] = useState(0);
+  // Alterações guardadas só neste aparelho, à espera do servidor
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  // Alterações que a tela deu como salvas e o servidor recusou depois. Lista,
+  // porque várias podem ser recusadas na mesma reconexão.
+  const [syncErrors, setSyncErrors] = useState([]);
+  const pendingCheckRef = useRef(0);
 
   // Guarda a viagem escolhida pelo usuário. Sem isso, qualquer atualização
   // vinda do Firestore voltava para a primeira viagem ativa e descartava a
@@ -136,6 +144,48 @@ export const TripProvider = ({ children }) => {
       console.error('Erro ao reconectar ao Firestore:', networkError.message);
     }
   }, []);
+
+  // Mostra o aviso de pendência até a fila do Firestore esvaziar. Só a checagem
+  // mais recente pode apagar o aviso: a anterior não conhece as escritas novas.
+  const trackPendingWrites = useCallback(async () => {
+    const check = ++pendingCheckRef.current;
+    const isLatest = () => pendingCheckRef.current === check;
+
+    try {
+      const drained = waitForPendingWrites(db);
+      const confirmed = await settleWrite(drained);
+      if (confirmed) {
+        if (isLatest()) setHasPendingWrites(false);
+        return;
+      }
+      if (isLatest()) setHasPendingWrites(true);
+      await drained;
+    } catch {
+      // O SDK rejeita a espera quando o usuário muda; o aviso era do anterior
+    }
+    if (isLatest()) setHasPendingWrites(false);
+  }, []);
+
+  // Grava sem prender a tela quando não há conexão (ver utils/offlineWrite.js).
+  // `lostMessage` é o que o usuário lê se o servidor recusar mais tarde.
+  const commitWrite = async (write, lostMessage) => {
+    const confirmed = await settleWrite(write);
+    if (confirmed) return;
+
+    write.catch((lateError) => {
+      console.error('Escrita recusada após a reconexão:', lateError.message);
+      setSyncErrors((atuais) => atuais.includes(lostMessage) ? atuais : [...atuais, lostMessage]);
+    });
+    setHasPendingWrites(true);
+    trackPendingWrites();
+  };
+
+  // Ao abrir o app, pode haver alterações na fila de um uso anterior
+  useEffect(() => {
+    if (!user || !db) return;
+    setSyncErrors([]);
+    trackPendingWrites();
+  }, [user, trackPendingWrites]);
 
   // Detecta a volta do segundo plano e reconecta.
   useEffect(() => {
@@ -419,10 +469,10 @@ export const TripProvider = ({ children }) => {
 
     try {
       const tripRef = doc(db, 'trips', tripId);
-      await updateDoc(tripRef, {
+      await commitWrite(updateDoc(tripRef, {
         ...tripData,
         updatedAt: serverTimestamp()
-      });
+      }), 'Uma alteração na viagem não foi aceita pelo servidor e foi desfeita. Confira e salve de novo.');
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -528,12 +578,12 @@ export const TripProvider = ({ children }) => {
 
     try {
       const eventsRef = collection(db, 'events');
-      const docRef = await addDoc(eventsRef, {
+      await commitWrite(addDoc(eventsRef, {
         ...eventData,
         tripId: currentTrip.id,
         createdBy: user.uid,
         createdAt: serverTimestamp()
-      });
+      }), `O evento "${eventData.title}" não foi aceito pelo servidor e saiu do roteiro. Adicione de novo.`);
       return { success: true };
     } catch (error) {
       console.error('Erro ao adicionar evento:', error.message);
@@ -546,10 +596,10 @@ export const TripProvider = ({ children }) => {
 
     try {
       const eventRef = doc(db, 'events', eventId);
-      await updateDoc(eventRef, {
+      await commitWrite(updateDoc(eventRef, {
         ...eventData,
         updatedAt: serverTimestamp()
-      });
+      }), 'A alteração de um evento não foi aceita pelo servidor e foi desfeita. Confira o roteiro.');
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -561,7 +611,7 @@ export const TripProvider = ({ children }) => {
 
     try {
       const eventRef = doc(db, 'events', eventId);
-      await deleteDoc(eventRef);
+      await commitWrite(deleteDoc(eventRef), 'O servidor não aceitou excluir um evento. Ele voltou para o roteiro.');
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -651,12 +701,12 @@ export const TripProvider = ({ children }) => {
       }
 
       const expensesRef = collection(db, 'expenses');
-      const docRef = await addDoc(expensesRef, {
+      await commitWrite(addDoc(expensesRef, {
         ...expenseData,
         amount: Number(expenseData.amount),
         tripId: currentTrip.id,
         createdAt: serverTimestamp()
-      });
+      }), `A despesa "${expenseData.description}" não foi aceita pelo servidor e saiu da lista. Adicione de novo.`);
       return { success: true };
     } catch (error) {
       console.error('Erro ao adicionar despesa:', error.message);
@@ -669,11 +719,11 @@ export const TripProvider = ({ children }) => {
 
     try {
       const expenseRef = doc(db, 'expenses', expenseId);
-      await updateDoc(expenseRef, {
+      await commitWrite(updateDoc(expenseRef, {
         ...expenseData,
         amount: Number(expenseData.amount),
         updatedAt: serverTimestamp()
-      });
+      }), 'A alteração de uma despesa não foi aceita pelo servidor e foi desfeita. Confira o Financeiro.');
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -685,7 +735,7 @@ export const TripProvider = ({ children }) => {
 
     try {
       const expenseRef = doc(db, 'expenses', expenseId);
-      await deleteDoc(expenseRef);
+      await commitWrite(deleteDoc(expenseRef), 'O servidor não aceitou excluir uma despesa. Ela voltou para o Financeiro.');
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -781,6 +831,9 @@ export const TripProvider = ({ children }) => {
     participantsData,
     loading,
     error, // Falha ao carregar a viagem (listener do Firestore caiu)
+    hasPendingWrites, // Há alterações salvas só neste aparelho
+    syncErrors, // Alterações recusadas pelo servidor depois de dadas como salvas
+    clearSyncErrors: () => setSyncErrors([]),
     reconnect, // Refaz as conexões do Firestore e reassina os listeners
     createTrip, // Cria e já abre a viagem nova
     endTrip, // Arquiva a viagem e abre outra ativa, se houver

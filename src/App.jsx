@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { TripProvider } from './contexts/TripContext';
 import Layout from './components/Layout';
+import SyncNotice from './components/SyncNotice';
 import TripGate from './components/TripGate';
 import UpdateNotification from './components/UpdateNotification';
 
@@ -48,6 +49,7 @@ const PublicRoute = ({ children }) => {
 const ProtectedShell = () => (
   <ProtectedRoute>
     <Layout>
+      <SyncNotice />
       <TripGate>
         <Outlet />
       </TripGate>

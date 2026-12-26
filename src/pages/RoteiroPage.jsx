@@ -59,6 +59,7 @@ const RoteiroPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     
     // Validação de data
@@ -115,6 +116,7 @@ const RoteiroPage = () => {
 
   const handleEditDates = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
 
     if (!editDatesData.startDate || !editDatesData.endDate) {
@@ -701,7 +703,7 @@ const RoteiroPage = () => {
               exit="exit"
               onClick={(e) => {
                 // Só fecha se clicar no overlay, não no modal
-                if (e.target === e.currentTarget) {
+                if (e.target === e.currentTarget && !loading) {
                   handleCloseModal();
                 }
               }}
@@ -722,6 +724,7 @@ const RoteiroPage = () => {
                   <motion.button
                     type="button"
                     onClick={handleCloseModal}
+                    disabled={loading}
                     className="modal-close"
                     whileHover={{ scale: 1.1, rotate: 90 }}
                     whileTap={{ scale: 0.9 }}
@@ -845,6 +848,7 @@ const RoteiroPage = () => {
                 <motion.button
                   type="button"
                   onClick={handleCloseModal}
+                  disabled={loading}
                   className="btn-outline flex-1"
                   variants={buttonVariants}
                   initial="rest"
@@ -1018,7 +1022,7 @@ const RoteiroPage = () => {
               animate="visible"
               exit="exit"
               onClick={(e) => {
-                if (e.target === e.currentTarget) {
+                if (e.target === e.currentTarget && !loading) {
                   document.body.style.overflow = '';
                   setShowEditDatesModal(false);
                 }
@@ -1039,6 +1043,7 @@ const RoteiroPage = () => {
                       document.body.style.overflow = '';
                       setShowEditDatesModal(false);
                     }}
+                    disabled={loading}
                     className="modal-close"
                     whileHover={{ scale: 1.1, rotate: 90 }}
                     whileTap={{ scale: 0.9 }}
@@ -1093,6 +1098,7 @@ const RoteiroPage = () => {
                         document.body.style.overflow = '';
                         setShowEditDatesModal(false);
                       }}
+                      disabled={loading}
                       className="btn-outline flex-1"
                       variants={buttonVariants}
                       initial="rest"

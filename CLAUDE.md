@@ -231,6 +231,18 @@ gravar, os listeners de eventos e despesas são recusados e a viagem abre vazia.
 Ordem de publicação: primeiro o app, depois que os celulares atualizarem as regras. Até a 1.9.0 o
 app lista usuários e adiciona direto, o que as regras novas recusam.
 
+### 13. Nunca dê `await` direto numa escrita do Firestore que a tela espera
+
+`addDoc` / `updateDoc` / `deleteDoc` gravam no cache do aparelho na hora, mas a promise só resolve
+quando o **servidor** confirma. Sem internet ela não resolve nem falha: o formulário ficava aberto e
+cada toque em "Adicionar" virava mais uma despesa quando a conexão voltava.
+
+No `TripContext`, passe a escrita por `commitWrite(write, mensagem)`: sem conexão ela libera a tela na
+hora (com conexão ruim, em até 4s), liga o aviso `SyncNotice` e, se o servidor recusar mais tarde,
+mostra a mensagem. Todo formulário também precisa de trava de envio (`if (saving) return`).
+
+Ainda esperam o servidor: `createTrip`, `endTrip` e participantes. A lixeira espera de propósito.
+
 ---
 
 ## Modelo de dados (Firestore)
