@@ -59,9 +59,12 @@ service cloud.firestore {
 
       // Participante pode atualizar, desde que NAO remova o criador da lista.
       // Convidado pendente pode atualizar para aceitar o convite (ver NOTA acima).
-      allow update: if (isTripParticipant() &&
-                        resource.data.createdBy in request.resource.data.participants)
-                       || isPendingInvite();
+      // `deletedAt` (lixeira) so muda pela mao de quem criou a viagem.
+      allow update: if ((isTripParticipant() &&
+                         resource.data.createdBy in request.resource.data.participants)
+                        || isPendingInvite()) &&
+                       (isOwner(resource.data.createdBy) ||
+                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['deletedAt']));
 
       allow delete: if isOwner(resource.data.createdBy);
     }
@@ -73,7 +76,9 @@ service cloud.firestore {
                        isParticipant(request.resource.data.tripId) &&
                        request.auth.uid == request.resource.data.createdBy;
       allow update: if isParticipant(resource.data.tripId);
-      allow delete: if isOwner(resource.data.createdBy);
+      // Qualquer participante, como nas despesas. Restringir a quem criou o
+      // evento fazia a exclusao da viagem falhar no meio e perder dados.
+      allow delete: if isParticipant(resource.data.tripId);
     }
 
     // ===== EXPENSES =====

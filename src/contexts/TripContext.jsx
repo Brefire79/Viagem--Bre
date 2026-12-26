@@ -7,11 +7,15 @@ import {
   updateDoc,
   deleteDoc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   setDoc,
   query,
   where,
   serverTimestamp,
+  runTransaction,
+  deleteField,
   arrayUnion,
   arrayRemove,
   disableNetwork,
@@ -61,7 +65,8 @@ const storeTripId = (tripId) => {
 export const TripProvider = ({ children }) => {
   const { user } = useAuth();
   const [currentTrip, setCurrentTrip] = useState(null);
-  const [trips, setTrips] = useState([]); // Todas as viagens do usuário
+  const [trips, setTrips] = useState([]); // Viagens do usuário, fora as da lixeira
+  const [trashedTrips, setTrashedTrips] = useState([]); // Na lixeira, só as que o usuário criou
   const [events, setEvents] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [participants, setParticipants] = useState([]);
@@ -154,12 +159,15 @@ export const TripProvider = ({ children }) => {
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      // Salva todas as viagens
-      const allTrips = snapshot.docs.map(doc => ({
+      const userTrips = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       }));
+      // Viagem na lixeira some para todos. O filtro fica aqui, na origem, para
+      // nenhuma tela precisar lembrar dele.
+      const allTrips = userTrips.filter(trip => !trip.deletedAt);
       setTrips(allTrips);
+      setTrashedTrips(userTrips.filter(trip => trip.deletedAt && trip.createdBy === user.uid));
 
       // Mantém a viagem que o usuário escolheu (se ela ainda existir).
       // Só cai para a primeira viagem ativa quando não há escolha válida.
@@ -635,61 +643,86 @@ export const TripProvider = ({ children }) => {
   };
 
   // ========== EXCLUIR VIAGEM ==========
+  // "Excluir" só marca `deletedAt` no documento da viagem: nada é apagado e dá
+  // para restaurar. A remoção definitiva é `purgeTrip`, a partir da lixeira.
+  //
+  // As três operações leem do servidor primeiro. Sem internet elas falham na
+  // hora, em vez de ficarem na fila do Firestore para rodar mais tarde.
 
-  const deleteTrip = async (tripId) => {
+  // Limite de escritas que o Firestore garante numa transação
+  const MAX_TRANSACTION_WRITES = 500;
+
+  const tripActionError = (error) => {
+    if (error.code === 'unavailable') return 'Sem conexão. Nada foi alterado; tente de novo com internet.';
+    if (error.code === 'permission-denied') return 'Sem permissão para isso. Nada foi alterado.';
+    return error.message;
+  };
+
+  const assertTripOwner = (tripDoc) => {
+    if (!tripDoc.exists()) throw new Error('Viagem não encontrada');
+    if (tripDoc.data().createdBy !== user.uid) {
+      throw new Error('Apenas o criador pode excluir ou restaurar a viagem');
+    }
+  };
+
+  const setTripTrashed = async (tripId, trashed) => {
     if (!user || !db) return { success: false, error: 'Usuário não autenticado' };
 
     try {
-      // Verificar se é o criador
       const tripRef = doc(db, 'trips', tripId);
-      const tripDoc = await getDoc(tripRef);
-      
-      if (!tripDoc.exists()) {
-        throw new Error('Viagem não encontrada');
+      assertTripOwner(await getDocFromServer(tripRef));
+      // Date, e não serverTimestamp(): este chega nulo no primeiro snapshot
+      // local e a viagem apareceria como não excluída.
+      await updateDoc(tripRef, { deletedAt: trashed ? new Date() : deleteField() });
+      return { success: true };
+    } catch (error) {
+      console.error('[ERROR] Erro ao mover viagem na lixeira:', error);
+      return { success: false, error: tripActionError(error) };
+    }
+  };
+
+  const deleteTrip = (tripId) => setTripTrashed(tripId, true);
+  const restoreTrip = (tripId) => setTripTrashed(tripId, false);
+
+  // Apaga viagem, eventos e despesas numa transação: ou sai tudo, ou nada.
+  const purgeTrip = async (tripId) => {
+    if (!user || !db) return { success: false, error: 'Usuário não autenticado' };
+
+    try {
+      const tripRef = doc(db, 'trips', tripId);
+      const readByTrip = (name) =>
+        getDocsFromServer(query(collection(db, name), where('tripId', '==', tripId)));
+      const [eventsSnapshot, expensesSnapshot] = await Promise.all([
+        readByTrip('events'),
+        readByTrip('expenses')
+      ]);
+      const children = [...eventsSnapshot.docs, ...expensesSnapshot.docs];
+
+      if (children.length + 1 > MAX_TRANSACTION_WRITES) {
+        throw new Error('Esta viagem tem itens demais para apagar de uma vez. Nada foi apagado.');
       }
 
-      const tripData = tripDoc.data();
-      
-      if (tripData.createdBy !== user.uid) {
-        throw new Error('Apenas o criador pode excluir a viagem');
-      }
-
-      // Excluir todos os eventos relacionados
-      const eventsRef = collection(db, 'events');
-      const eventsQuery = query(eventsRef, where('tripId', '==', tripId));
-      const eventsSnapshot = await getDocs(eventsQuery);
-      
-      const deleteEventPromises = eventsSnapshot.docs.map(doc => deleteDoc(doc.ref));
-      await Promise.all(deleteEventPromises);
-
-      // Excluir todas as despesas relacionadas
-      const expensesRef = collection(db, 'expenses');
-      const expensesQuery = query(expensesRef, where('tripId', '==', tripId));
-      const expensesSnapshot = await getDocs(expensesQuery);
-      
-      const deleteExpensePromises = expensesSnapshot.docs.map(doc => deleteDoc(doc.ref));
-      await Promise.all(deleteExpensePromises);
-
-      // Excluir a viagem
-      await deleteDoc(tripRef);
-      
-      // Resetar currentTrip se era a viagem atual
-      if (currentTrip?.id === tripId) {
-        selectedTripIdRef.current = null;
-        storeTripId(null);
-        setCurrentTrip(null);
-      }
+      await runTransaction(db, async (transaction) => {
+        const tripDoc = await transaction.get(tripRef);
+        assertTripOwner(tripDoc);
+        if (!tripDoc.data().deletedAt) {
+          throw new Error('Esta viagem não está mais na lixeira. Nada foi apagado.');
+        }
+        children.forEach(child => transaction.delete(child.ref));
+        transaction.delete(tripRef);
+      });
 
       return { success: true };
     } catch (error) {
-      console.error('[ERROR] Erro ao excluir viagem:', error);
-      return { success: false, error: error.message };
+      console.error('[ERROR] Erro ao apagar viagem de vez:', error);
+      return { success: false, error: tripActionError(error) };
     }
   };
 
   const value = {
     currentTrip,
-    trips, // Todas as viagens (ativas e arquivadas)
+    trips, // Viagens ativas e arquivadas (sem as da lixeira)
+    trashedTrips, // Viagens na lixeira criadas pelo usuário
     selectTrip, // Troca a viagem ativa preservando a escolha do usuário
     setCurrentTrip, // Uso legado; prefira selectTrip
     events,
@@ -701,7 +734,9 @@ export const TripProvider = ({ children }) => {
     reconnect, // Refaz as conexões do Firestore e reassina os listeners
     createTrip,
     updateTrip,
-    deleteTrip,
+    deleteTrip, // Move para a lixeira
+    restoreTrip,
+    purgeTrip, // Apaga de vez, só o que está na lixeira
     addParticipant,
     removeParticipant,
     addEvent,
