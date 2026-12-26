@@ -1,13 +1,15 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { 
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   onAuthStateChanged,
-  updateProfile
+  updateProfile,
+  sendEmailVerification
 } from 'firebase/auth';
-import { doc, setDoc, serverTimestamp, collection, query, where, getDocs, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { acceptPendingInvites } from '../utils/convites';
 
 // Traduz os códigos de erro do Firebase Auth para mensagens claras em português.
 const authErrorMessages = {
@@ -43,6 +45,8 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Em estado próprio porque `user.reload()` altera o objeto sem renderizar
+  const [emailVerified, setEmailVerified] = useState(false);
 
   // Monitora mudanças no estado de autenticação
   useEffect(() => {
@@ -53,11 +57,56 @@ export const AuthProvider = ({ children }) => {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setUser(user);
+      setEmailVerified(Boolean(user?.emailVerified));
       setLoading(false);
     });
 
     return unsubscribe;
   }, []);
+
+  // Confere se o e-mail já foi confirmado e, se foi, entra nas viagens para as
+  // quais a pessoa foi convidada.
+  const checkInvites = useCallback(async () => {
+    const current = auth?.currentUser;
+    if (!current || !db) return { success: false, error: 'Usuário não autenticado' };
+
+    try {
+      if (!current.emailVerified) await current.reload();
+      setEmailVerified(current.emailVerified);
+      await acceptPendingInvites(db, current);
+      return { success: true, verified: current.emailVerified };
+    } catch (error) {
+      console.warn('[WARN] Não foi possível verificar convites:', error.message);
+      return { success: false, error: 'Não foi possível verificar agora. Confira a internet e tente de novo.' };
+    }
+  }, []);
+
+  // Ao abrir o app e ao voltar para ele - por exemplo, depois de abrir o link de
+  // confirmação no e-mail.
+  useEffect(() => {
+    if (!user) return;
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') checkInvites();
+    };
+
+    checkInvites();
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => document.removeEventListener('visibilitychange', handleVisible);
+  }, [user, checkInvites]);
+
+  const sendVerification = async () => {
+    if (!auth?.currentUser) return { success: false, error: 'Usuário não autenticado' };
+
+    try {
+      auth.languageCode = 'pt-BR';
+      await sendEmailVerification(auth.currentUser);
+      return { success: true };
+    } catch (error) {
+      console.warn('[WARN] Erro ao enviar confirmação de e-mail:', error.message);
+      return { success: false, error: getAuthErrorMessage(error) };
+    }
+  };
 
   // Função de login
   const login = async (email, password) => {
@@ -79,21 +128,6 @@ export const AuthProvider = ({ children }) => {
         }, { merge: true });
       } catch (firestoreError) {
         console.warn('[WARN] Erro ao atualizar perfil no login:', firestoreError);
-      }
-
-      // Verificar se este email tem convites pendentes (para usuários já criados)
-      const tripsRef = collection(db, 'trips');
-      const q = query(tripsRef, where('pendingParticipants', 'array-contains', email.toLowerCase().trim()));
-      const querySnapshot = await getDocs(q);
-
-      // Ativar participação em viagens pendentes
-      for (const tripDoc of querySnapshot.docs) {
-        const tripRef = doc(db, 'trips', tripDoc.id);
-        await updateDoc(tripRef, {
-          participants: arrayUnion(result.user.uid),
-          pendingParticipants: arrayRemove(email.toLowerCase().trim()),
-          updatedAt: serverTimestamp()
-        });
       }
 
       return { success: true, user: result.user };
@@ -121,27 +155,15 @@ export const AuthProvider = ({ children }) => {
       await setDoc(doc(db, 'users', result.user.uid), {
         uid: result.user.uid,
         displayName: displayName || '',
-        email: email,
+        email: result.user.email,
         photoURL: null,
         createdAt: serverTimestamp(),
         trips: []
       });
 
-      // Verificar se este email tem convites pendentes em alguma viagem
-      const tripsRef = collection(db, 'trips');
-      const q = query(tripsRef, where('pendingParticipants', 'array-contains', email.toLowerCase().trim()));
-      const querySnapshot = await getDocs(q);
-
-      // Para cada viagem que tem este email como pendente
-      for (const tripDoc of querySnapshot.docs) {
-        const tripRef = doc(db, 'trips', tripDoc.id);
-        // Adicionar o UID aos participants e remover o email dos pendentes
-        await updateDoc(tripRef, {
-          participants: arrayUnion(result.user.uid),
-          pendingParticipants: arrayRemove(email.toLowerCase().trim()),
-          updatedAt: serverTimestamp()
-        });
-      }
+      // Sem isto a pessoa não consegue aceitar convites. Falhar aqui não desfaz
+      // o cadastro: dá para reenviar pelo app.
+      await sendVerification();
 
       return { success: true, user: result.user };
     } catch (error) {
@@ -190,6 +212,9 @@ export const AuthProvider = ({ children }) => {
 
   const value = {
     user,
+    emailVerified,
+    sendVerification,
+    checkInvites, // Confere a confirmação do e-mail e aceita convites pendentes
     loading,
     login,
     register,

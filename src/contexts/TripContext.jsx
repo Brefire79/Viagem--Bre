@@ -8,7 +8,6 @@ import {
   deleteDoc,
   getDoc,
   getDocFromServer,
-  getDocs,
   getDocsFromServer,
   setDoc,
   query,
@@ -361,23 +360,24 @@ export const TripProvider = ({ children }) => {
             const userData = userDoc.data();
             data[uid] = userData;
           } else {
-            console.warn('Usuário não encontrado no Firestore; criando documento...');
-            // Se não existe, tentar buscar do Auth e criar
+            console.warn('Usuário não encontrado no Firestore');
             const displayName = uid.substring(0, 8) + '...';
             data[uid] = {
               displayName,
               email: 'Usuário'
             };
-            // Criar documento no Firestore
-            try {
-              await setDoc(doc(db, 'users', uid), {
-                uid,
-                displayName,
-                email: 'usuario@email.com',
-                createdAt: serverTimestamp()
-              });
-            } catch (createError) {
-              console.error(`[ERROR] Erro ao criar documento para ${uid}:`, createError);
+            // Cada um só pode gravar o próprio perfil
+            if (uid === user.uid) {
+              data[uid] = { displayName: user.displayName || displayName, email: user.email };
+              try {
+                await setDoc(doc(db, 'users', uid), {
+                  uid,
+                  ...data[uid],
+                  createdAt: serverTimestamp()
+                });
+              } catch (createError) {
+                console.error('[ERROR] Erro ao criar o próprio perfil:', createError);
+              }
             }
           }
         } catch (error) {
@@ -512,50 +512,22 @@ export const TripProvider = ({ children }) => {
         throw new Error('Este e-mail já foi convidado');
       }
 
-      // Buscar usuário pelo email
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('email', '==', cleanEmail));
-      const querySnapshot = await getDocs(q);
-
-
-      if (querySnapshot.empty) {
-        // SOLUÇÃO 2: Usuário não existe, adicionar como participante pendente
-        
-        await updateDoc(tripRef, {
-          pendingParticipants: arrayUnion(cleanEmail),
-          updatedAt: serverTimestamp()
-        });
-        
-        return { 
-          success: true, 
-          pending: true, 
-          message: `Convite enviado para ${cleanEmail}. Quando criar uma conta, será adicionado automaticamente.` 
-        };
-      }
-
-      // Usuário existe - adicionar normalmente
-      const userDoc = querySnapshot.docs[0];
-      const participantId = userDoc.id;
-      const participantData = userDoc.data();
-      
-
-      // Verificar se já é participante
-      if (tripData.participants.includes(participantId)) {
+      const isCurrentMember = tripData.participants.some(
+        uid => participantsData[uid]?.email?.toLowerCase() === cleanEmail
+      );
+      if (isCurrentMember || user.email?.toLowerCase() === cleanEmail) {
         throw new Error('Este usuário já é participante da viagem');
       }
 
-      // Validar que não é o mesmo usuário
-      if (participantId === user.uid) {
-        throw new Error('Você já é participante');
-      }
-
-      // Adicionar participante
+      // Sempre como convite pendente, mesmo que a pessoa já tenha conta: quem
+      // entra na viagem é ela, com o e-mail confirmado (ver utils/convites.js).
+      // Procurar a conta pelo e-mail do perfil deixava passar um perfil falso.
       await updateDoc(tripRef, {
-        participants: arrayUnion(participantId),
+        pendingParticipants: arrayUnion(cleanEmail),
         updatedAt: serverTimestamp()
       });
-      
-      return { success: true, pending: false };
+
+      return { success: true };
     } catch (error) {
       console.error('[ERROR] Erro ao adicionar participante:', error.message);
       return { success: false, error: error.message };

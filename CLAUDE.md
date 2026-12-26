@@ -218,7 +218,20 @@ Escolha de API: a `api.exchangerate.host` usada até 08/2026 virou paga e passou
 A atual é `open.er-api.com` (gratuita, sem chave, CORS liberado); ela também responde 200 em erro,
 então quem decide se deu certo é o campo `result === 'success'`, nunca o status HTTP.
 
-### 12. Nunca dê `await` direto numa escrita do Firestore que a tela espera
+### 12. Só o convidado se coloca na viagem
+
+Ninguém adiciona outra pessoa em `participants`: as regras do Firestore recusam. O convite grava o
+e-mail em `pendingParticipants`, e o próprio convidado entra por `src/utils/convites.js`, com o e-mail
+confirmado. Não procure conta pelo e-mail em `users`: listar a coleção é proibido, e foi por ali que
+um perfil falso entrava na viagem.
+
+O aceite usa transação de propósito. Com `updateDoc` a viagem aparece no cache antes de o servidor
+gravar, os listeners de eventos e despesas são recusados e a viagem abre vazia.
+
+Ordem de publicação: primeiro o app, depois que os celulares atualizarem as regras. Até a 1.9.0 o
+app lista usuários e adiciona direto, o que as regras novas recusam.
+
+### 13. Nunca dê `await` direto numa escrita do Firestore que a tela espera
 
 `addDoc` / `updateDoc` / `deleteDoc` gravam no cache do aparelho na hora, mas a promise só resolve
 quando o **servidor** confirma. Sem internet ela não resolve nem falha: o formulário ficava aberto e

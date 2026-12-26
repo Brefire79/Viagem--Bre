@@ -6,6 +6,7 @@ import NovaViagemModal from '../components/NovaViagemModal';
 import { Users, Mail, Trash2, Edit2, Check, X, Archive, Eye, Calendar, Plus } from 'lucide-react';
 import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
+import ConfirmarEmail from '../components/ConfirmarEmail';
 import TripBackup from '../components/TripBackup';
 import TripTrash from '../components/TripTrash';
 import { formatTripPeriod } from '../utils/dateUtils';
@@ -164,12 +165,8 @@ const GerenciarViagemPage = () => {
     if (result.success) {
       setParticipantEmail('');
       setShowAddParticipant(false);
-      if (result.pending) {
-        setSuccess(result.message || 'Convite enviado! A pessoa será adicionada quando criar uma conta.');
-      } else {
-        setSuccess('Participante adicionado com sucesso!');
-      }
-      setTimeout(() => setSuccess(''), 5000);
+      setSuccess('Convite registrado! Avise a pessoa: ela entra ao abrir o app com esse e-mail confirmado.');
+      setTimeout(() => setSuccess(''), 8000);
     } else {
       setError(result.error || 'Erro ao adicionar participante');
       setTimeout(() => setError(''), 3000);
@@ -334,6 +331,8 @@ const GerenciarViagemPage = () => {
           {error}
         </motion.div>
       )}
+
+      <ConfirmarEmail />
 
       {/* Viagens ativas: criar e trocar */}
       <motion.div
@@ -1046,19 +1045,19 @@ const GerenciarViagemPage = () => {
                   transition={{ delay: index * 0.05 }}
                   className="flex items-center justify-between p-4 bg-orange-900/20 border border-orange-500/30 rounded-lg"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-orange-600 rounded-full flex items-center justify-center text-white">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 flex-shrink-0 bg-orange-600 rounded-full flex items-center justify-center text-white">
                       <Mail className="w-5 h-5" />
                     </div>
-                    <div>
-                      <p className="text-white font-medium flex items-center gap-2">
-                        {email}
+                    <div className="min-w-0">
+                      <p className="text-white font-medium flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="break-all">{email}</span>
                         <span className="text-xs px-2 py-1 bg-orange-600 rounded-full">
                           Aguardando
                         </span>
                       </p>
                       <p className="text-orange-300 text-sm">
-                        Será adicionado quando criar uma conta
+                        Entra ao abrir o app com este e-mail confirmado
                       </p>
                     </div>
                   </div>
