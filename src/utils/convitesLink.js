@@ -46,16 +46,18 @@ export const whatsappUrl = (invite) => {
 
 const nameOf = (user) => (user.displayName || user.email.split('@')[0]).slice(0, MAX_NAME);
 
-const run = async (db, deniedMessage, action) => {
+// `prepare` roda antes da transação, com os erros tratados aqui também
+const run = async (db, deniedMessage, action, prepare) => {
   const offline = 'Sem conexão. Nada foi alterado; tente de novo com internet.';
   if (navigator.onLine === false) return { success: false, error: offline };
 
   try {
-    return { success: true, value: await runTransaction(db, action) };
+    const prepared = await prepare?.();
+    return { success: true, value: await runTransaction(db, (transaction) => action(transaction, prepared)) };
   } catch (error) {
     console.error('[ERROR] Convite por link:', error.code || error.message);
     if (error.code === 'permission-denied') return { success: false, error: deniedMessage };
-    if (error.code === 'unavailable') return { success: false, error: offline };
+    if (['unavailable', 'auth/network-request-failed'].includes(error.code)) return { success: false, error: offline };
     return { success: false, error: 'Não foi possível concluir. Tente de novo.' };
   }
 };
@@ -77,11 +79,8 @@ export const createLinkInvite = (db, user, trip) => {
   });
 };
 
-export const requestToJoin = async (db, user, inviteId) => {
-  // As regras comparam com o token em uso, que pode ser anterior à confirmação
-  const { claims } = await user.getIdTokenResult();
-
-  return run(db, 'Este link não vale mais, ou você já participa desta viagem.', async (transaction) => {
+export const requestToJoin = (db, user, inviteId) =>
+  run(db, 'Este link não vale mais, ou você já participa desta viagem.', async (transaction, { claims }) => {
     transaction.update(doc(db, 'invites', inviteId), {
       status: 'requested',
       requestedBy: user.uid,
@@ -90,8 +89,7 @@ export const requestToJoin = async (db, user, inviteId) => {
       requesterEmail: claims.email,
       requesterVerified: claims.email_verified === true
     });
-  });
-};
+  }, () => user.getIdTokenResult()); // as regras comparam com o token em uso, que pode ser anterior à confirmação
 
 export const approveLinkInvite = (db, invite) =>
   run(db, 'Não foi possível aprovar. O pedido pode ter sido cancelado, ou você não participa mais desta viagem.', async (transaction) => {
