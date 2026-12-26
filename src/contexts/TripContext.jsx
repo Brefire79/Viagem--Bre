@@ -47,6 +47,9 @@ const SELECTED_TRIP_STORAGE_KEY = 'viagem-colaborativa:selectedTripId';
 // que prendia o usuário nela, sem caminho para criar a próxima.
 const OPENED_ARCHIVED_STORAGE_KEY = 'viagem-colaborativa:openedArchivedTripId';
 
+// Tempo máximo para o servidor corrigir a viagem aberta a partir do cache
+const STARTUP_MS = 5000;
+
 const readStored = (key) => {
   try {
     return window.localStorage.getItem(key);
@@ -91,10 +94,14 @@ export const TripProvider = ({ children }) => {
   // Última lista recebida do Firestore, para ler fora do snapshot sem closure velha.
   const tripsRef = useRef([]);
 
-  // A escolha guardada só é validada no primeiro snapshot. Se outra pessoa
-  // encerrar a viagem com o app aberto, ela continua na tela: trocar de viagem
+  // A escolha guardada só é validada na abertura do app. Se outra pessoa
+  // encerrar a viagem com o app em uso, ela continua na tela: trocar de viagem
   // sozinho faria um formulário aberto salvar o evento ou a despesa na errada.
-  const storedChoiceCheckedRef = useRef(false);
+  //
+  // O primeiro snapshot vem do cache e pode estar velho, então a abertura só
+  // termina quando o servidor confirma - ou após STARTUP_MS, para quem abriu sem
+  // internet e já está usando o app quando a conexão volta.
+  const startupRef = useRef({ startedAt: null, done: false });
 
   const rememberTrip = (trip) => {
     selectedTripIdRef.current = trip?.id || null;
@@ -185,7 +192,19 @@ export const TripProvider = ({ children }) => {
       where('participants', 'array-contains', user.uid)
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    let firstSnapshot = true;
+
+    // includeMetadataChanges avisa quando o servidor confirma o que veio do cache
+    const unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      const startup = startupRef.current;
+      if (startup.startedAt === null) startup.startedAt = Date.now();
+      const startingUp = !startup.done && Date.now() - startup.startedAt < STARTUP_MS;
+      if (!snapshot.metadata.fromCache) startup.done = true;
+
+      // Só metadados mudaram: não há dado novo para renderizar
+      if (!firstSnapshot && snapshot.docChanges().length === 0) return;
+      firstSnapshot = false;
+
       const userTrips = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
@@ -203,11 +222,12 @@ export const TripProvider = ({ children }) => {
         ? allTrips.find(trip => trip.id === selectedTripIdRef.current)
         : null;
 
-      if (!storedChoiceCheckedRef.current) {
-        storedChoiceCheckedRef.current = true;
-        if (selectedTrip?.status === 'archived' && readStored(OPENED_ARCHIVED_STORAGE_KEY) !== selectedTrip.id) {
-          selectedTrip = null;
-        }
+      if (
+        startingUp &&
+        selectedTrip?.status === 'archived' &&
+        readStored(OPENED_ARCHIVED_STORAGE_KEY) !== selectedTrip.id
+      ) {
+        selectedTrip = null;
       }
 
       const activeTrip = selectedTrip || allTrips.find(trip => trip.status !== 'archived');
