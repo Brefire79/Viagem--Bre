@@ -161,10 +161,6 @@ export const AuthProvider = ({ children }) => {
         trips: []
       });
 
-      // Sem isto a pessoa não consegue aceitar convites. Falhar aqui não desfaz
-      // o cadastro: dá para reenviar pelo app.
-      await sendVerification();
-
       return { success: true, user: result.user };
     } catch (error) {
       console.error('[ERROR] Erro no registro:', error);
