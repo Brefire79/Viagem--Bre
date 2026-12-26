@@ -89,8 +89,9 @@ export const TripProvider = ({ children }) => {
   const [reconnectToken, setReconnectToken] = useState(0);
   // Alterações guardadas só neste aparelho, à espera do servidor
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
-  // Alteração que a tela deu como salva e o servidor recusou depois
-  const [syncError, setSyncError] = useState(null);
+  // Alterações que a tela deu como salvas e o servidor recusou depois. Lista,
+  // porque várias podem ser recusadas na mesma reconexão.
+  const [syncErrors, setSyncErrors] = useState([]);
   const pendingCheckRef = useRef(0);
 
   // Guarda a viagem escolhida pelo usuário. Sem isso, qualquer atualização
@@ -174,15 +175,16 @@ export const TripProvider = ({ children }) => {
 
     write.catch((lateError) => {
       console.error('Escrita recusada após a reconexão:', lateError.message);
-      setSyncError(lostMessage);
+      setSyncErrors((atuais) => atuais.includes(lostMessage) ? atuais : [...atuais, lostMessage]);
     });
+    setHasPendingWrites(true);
     trackPendingWrites();
   };
 
   // Ao abrir o app, pode haver alterações na fila de um uso anterior
   useEffect(() => {
     if (!user || !db) return;
-    setSyncError(null);
+    setSyncErrors([]);
     trackPendingWrites();
   }, [user, trackPendingWrites]);
 
@@ -858,8 +860,8 @@ export const TripProvider = ({ children }) => {
     loading,
     error, // Falha ao carregar a viagem (listener do Firestore caiu)
     hasPendingWrites, // Há alterações salvas só neste aparelho
-    syncError, // Alteração recusada pelo servidor depois de dada como salva
-    clearSyncError: () => setSyncError(null),
+    syncErrors, // Alterações recusadas pelo servidor depois de dadas como salvas
+    clearSyncErrors: () => setSyncErrors([]),
     reconnect, // Refaz as conexões do Firestore e reassina os listeners
     createTrip, // Cria e já abre a viagem nova
     endTrip, // Arquiva a viagem e abre outra ativa, se houver
