@@ -218,6 +218,18 @@ Escolha de API: a `api.exchangerate.host` usada até 08/2026 virou paga e passou
 A atual é `open.er-api.com` (gratuita, sem chave, CORS liberado); ela também responde 200 em erro,
 então quem decide se deu certo é o campo `result === 'success'`, nunca o status HTTP.
 
+### 12. Nunca dê `await` direto numa escrita do Firestore que a tela espera
+
+`addDoc` / `updateDoc` / `deleteDoc` gravam no cache do aparelho na hora, mas a promise só resolve
+quando o **servidor** confirma. Sem internet ela não resolve nem falha: o formulário ficava aberto e
+cada toque em "Adicionar" virava mais uma despesa quando a conexão voltava.
+
+No `TripContext`, passe a escrita por `commitWrite(write, mensagem)`: sem conexão ela libera a tela na
+hora (com conexão ruim, em até 4s), liga o aviso `SyncNotice` e, se o servidor recusar mais tarde,
+mostra a mensagem. Todo formulário também precisa de trava de envio (`if (saving) return`).
+
+Ainda esperam o servidor: `createTrip`, `endTrip` e participantes. A lixeira espera de propósito.
+
 ---
 
 ## Modelo de dados (Firestore)

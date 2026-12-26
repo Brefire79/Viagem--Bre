@@ -101,6 +101,21 @@ export const formatUtcShortDate = (value) => {
   return `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${date.getUTCFullYear()}`;
 };
 
+/**
+ * Período da viagem para exibição, ex.: "02/10/2026 a 11/10/2026".
+ * Aceita o formato antigo (`start_date`/`end_date`) e viagens sem uma das datas.
+ * @returns {string} '' quando a viagem não tem nenhuma data
+ */
+export const formatTripPeriod = (trip) => {
+  const start = formatUtcShortDate(toUtcDayStart(trip?.startDate || trip?.start_date));
+  const end = formatUtcShortDate(toUtcDayStart(trip?.endDate || trip?.end_date));
+
+  if (start && end) return start === end ? start : `${start} a ${end}`;
+  if (start) return `A partir de ${start}`;
+  if (end) return `Até ${end}`;
+  return '';
+};
+
 /** Ex.: "08:30". */
 export const formatUtcTime = (value) => {
   const date = toDate(value);

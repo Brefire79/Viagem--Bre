@@ -29,6 +29,8 @@ const FinanceiroPage = () => {
   const { user } = useAuth();
   const { expenses, addExpense, updateExpense, deleteExpense, saveCaixas, saveCustomCategories, currentTrip, participants, participantsData } = useTrip();
   const [showModal, setShowModal] = useState(false);
+  // Um só para os três formulários: enquanto um salva, nenhum envia nem fecha
+  const [saving, setSaving] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [formData, setFormData] = useState({
     category: 'aereo',
@@ -312,6 +314,7 @@ const FinanceiroPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     
     // Validação
     if (!formData.date) {
@@ -367,12 +370,14 @@ const FinanceiroPage = () => {
         : [formData.paidBy]
     };
 
+    setSaving(true);
     let result;
     if (editingExpense) {
       result = await updateExpense(editingExpense.id, expenseData);
     } else {
       result = await addExpense(expenseData);
     }
+    setSaving(false);
 
     if (result.success) {
       handleCloseModal();
@@ -505,6 +510,7 @@ const FinanceiroPage = () => {
 
   const handleSubmitCaixa = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const name = caixaForm.name.trim();
     if (!name) {
       alert('Dê um nome para a caixa (ex.: Breno, Claudia, Comida)');
@@ -554,21 +560,24 @@ const FinanceiroPage = () => {
       ? caixas.map(caixa => caixa.id === editingCaixa.id ? { ...caixa, ...dados } : caixa)
       : [...caixas, { id: `caixa_${Date.now().toString(36)}`, ...dados }];
 
+    setSaving(true);
     const result = await saveCaixas(novaLista);
     if (!result.success) {
+      setSaving(false);
       alert('Erro ao salvar caixa: ' + (result.error || 'Erro desconhecido'));
       return;
     }
 
-    const falhas = [];
-    for (const exp of despesasEmDolar) {
-      const r = await updateExpense(exp.id, {
-        amount: centavos(Number(exp.foreignAmount) * dados.rate),
-        currency: 'USD',
-        rate: dados.rate
-      });
-      if (!r.success) falhas.push(exp.description || exp.id);
-    }
+    // Em paralelo: com conexão ruim, cada gravação pode esperar alguns segundos
+    const resultados = await Promise.all(despesasEmDolar.map(exp => updateExpense(exp.id, {
+      amount: centavos(Number(exp.foreignAmount) * dados.rate),
+      currency: 'USD',
+      rate: dados.rate
+    })));
+    setSaving(false);
+    const falhas = despesasEmDolar
+      .filter((_, index) => !resultados[index].success)
+      .map(exp => exp.description || exp.id);
     if (falhas.length) {
       alert(`A caixa foi salva, mas não deu para recalcular: ${falhas.join(', ')}. Abra e salve essas despesas de novo.`);
     }
@@ -589,6 +598,7 @@ const FinanceiroPage = () => {
 
   const handleSubmitCategory = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const name = categoryForm.trim();
     if (!name) {
       alert('Dê um nome para a categoria (ex.: Compras, Gasolina)');
@@ -604,11 +614,13 @@ const FinanceiroPage = () => {
     // Se existia uma arquivada com esse nome, reativa (mantém o id das despesas antigas)
     const arquivada = customCategories.find(item => item.archived && normaliza(item.name) === normaliza(name));
     const nova = arquivada ? { ...arquivada, archived: false } : { id: `cat_${Date.now().toString(36)}`, name };
+    setSaving(true);
     const result = await saveCustomCategories(
       arquivada
         ? customCategories.map(item => (item.id === arquivada.id ? nova : item))
         : [...customCategories, nova]
     );
+    setSaving(false);
     if (result.success) {
       // Já deixa a categoria nova selecionada na despesa que está sendo lançada
       setFormData(prev => ({ ...prev, category: nova.id }));
@@ -1266,7 +1278,7 @@ const FinanceiroPage = () => {
           className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
           onClick={(e) => {
             // Só fecha se clicar no overlay, não no modal
-            if (e.target === e.currentTarget) {
+            if (e.target === e.currentTarget && !saving) {
               handleCloseModal();
             }
           }}
@@ -1282,6 +1294,7 @@ const FinanceiroPage = () => {
               </h2>
               <button
                 onClick={handleCloseModal}
+                disabled={saving}
                 className="p-2 hover:bg-sand-200 rounded-lg transition-all"
               >
                 <X className="w-5 h-5 text-dark" />
@@ -1492,12 +1505,13 @@ const FinanceiroPage = () => {
                 <button
                   type="button"
                   onClick={handleCloseModal}
+                  disabled={saving}
                   className="btn-outline flex-1"
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="btn-primary flex-1">
-                  {editingExpense ? 'Salvar' : 'Adicionar'}
+                <button type="submit" disabled={saving} className="btn-primary flex-1 disabled:opacity-50">
+                  {saving ? 'Salvando...' : (editingExpense ? 'Salvar' : 'Adicionar')}
                 </button>
               </div>
             </form>
@@ -1509,7 +1523,7 @@ const FinanceiroPage = () => {
         <div
           className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex items-center justify-center p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) handleCloseCategoryModal();
+            if (e.target === e.currentTarget && !saving) handleCloseCategoryModal();
           }}
         >
           <div
@@ -1524,6 +1538,7 @@ const FinanceiroPage = () => {
               <button
                 type="button"
                 onClick={handleCloseCategoryModal}
+                disabled={saving}
                 className="p-2 hover:bg-sand-200 rounded-lg transition-all"
                 aria-label="Fechar"
               >
@@ -1550,11 +1565,11 @@ const FinanceiroPage = () => {
                 </p>
               </div>
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={handleCloseCategoryModal} className="btn-outline flex-1">
+                <button type="button" onClick={handleCloseCategoryModal} disabled={saving} className="btn-outline flex-1 disabled:opacity-50">
                   Cancelar
                 </button>
-                <button type="submit" className="btn-primary flex-1">
-                  Criar categoria
+                <button type="submit" disabled={saving} className="btn-primary flex-1 disabled:opacity-50">
+                  {saving ? 'Salvando...' : 'Criar categoria'}
                 </button>
               </div>
             </form>
@@ -1567,7 +1582,7 @@ const FinanceiroPage = () => {
         <div
           className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) handleCloseCaixaModal();
+            if (e.target === e.currentTarget && !saving) handleCloseCaixaModal();
           }}
         >
           <div
@@ -1582,6 +1597,7 @@ const FinanceiroPage = () => {
               <button
                 type="button"
                 onClick={handleCloseCaixaModal}
+                disabled={saving}
                 className="p-2 hover:bg-sand-200 rounded-lg transition-all"
                 aria-label="Fechar"
               >
@@ -1704,11 +1720,11 @@ const FinanceiroPage = () => {
                 </div>
               )}
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={handleCloseCaixaModal} className="btn-outline flex-1">
+                <button type="button" onClick={handleCloseCaixaModal} disabled={saving} className="btn-outline flex-1 disabled:opacity-50">
                   Cancelar
                 </button>
-                <button type="submit" className="btn-primary flex-1">
-                  {editingCaixa ? 'Salvar' : 'Criar caixa'}
+                <button type="submit" disabled={saving} className="btn-primary flex-1 disabled:opacity-50">
+                  {saving ? 'Salvando...' : (editingCaixa ? 'Salvar' : 'Criar caixa')}
                 </button>
               </div>
             </form>

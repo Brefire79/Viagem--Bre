@@ -8,8 +8,7 @@ import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
 import TripBackup from '../components/TripBackup';
 import TripTrash from '../components/TripTrash';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatTripPeriod } from '../utils/dateUtils';
 
 const GerenciarViagemPage = () => {
   const { user, updateDisplayName } = useAuth();
@@ -512,8 +511,6 @@ const GerenciarViagemPage = () => {
                 return dateB - dateA; // Mais recente primeiro
               })
               .map((trip) => {
-                const startDate = trip.createdAt?.toDate?.() || trip.createdAt || new Date();
-                const endDate = trip.endedAt?.toDate?.() || trip.endedAt || new Date();
                 const participantCount = (trip.participants?.length || 0) + (trip.pendingParticipants?.length || 0);
 
                 return (
@@ -535,9 +532,7 @@ const GerenciarViagemPage = () => {
                           </p>
                           <p className="flex items-center gap-2">
                             <Calendar className="w-4 h-4 text-aqua-400" />
-                            {format(startDate, "d 'de' MMMM", { locale: ptBR })}
-                            {' → '}
-                            {format(endDate, "d 'de' MMMM, yyyy", { locale: ptBR })}
+                            {formatTripPeriod(trip) || 'Datas não definidas'}
                           </p>
                           <p className="flex items-center gap-2">
                             <Users className="w-4 h-4 text-aqua-400" />
